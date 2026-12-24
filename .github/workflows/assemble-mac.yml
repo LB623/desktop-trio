@@ -1,0 +1,53 @@
+name: Assemble Mac release 1.13
+on: workflow_dispatch
+permissions: {}
+concurrency: assemble-mac-1-13
+
+jobs:
+  assemble:
+    if: >-
+      github.repository == 'LB623/desktop-trio' &&
+      github.ref == 'refs/heads/main' &&
+      github.actor == github.repository_owner &&
+      github.triggering_actor == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Verify the draft parts and attach the original Mac archive
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: LB623/desktop-trio
+        run: |
+          set -euo pipefail
+          api="repos/$GH_REPO/releases"
+          draft="$api/495913258"
+          zip=desktop-trio-1.13-macOS-arm64.zip
+          sha=d8f9f3d3abef51ec32bc423ee6b27131cadf26985d5ad18c719a22c59836d134
+          size=1709786101
+          is_draft() {
+            gh api "$draft" | jq -e '.draft and .tag_name == "v1.13" and .target_commitish == "main"' >/dev/null
+          }
+          is_draft
+          gh api "$draft/assets?per_page=100" > assets.json
+          jq -e 'length == 41' assets.json >/dev/null
+          for i in {0..40}; do
+            printf -v name 'stage-d8f9f3d3-%03d.part' "$i"
+            bytes=$((40 * 1024 * 1024))
+            if (( i == 40 )); then bytes=$((size - i * bytes)); fi
+            id=$(jq -er --arg name "$name" --argjson bytes "$bytes" '
+              .[] | select(.name == $name and .state == "uploaded" and .size == $bytes) | .id
+            ' assets.json)
+            gh api -H 'Accept: application/octet-stream' "$api/assets/$id" > "$name"
+            test "$(stat -c %s "$name")" = "$bytes"
+            cat "$name" >> "$zip"
+          done
+          test "$(stat -c %s "$zip")" = "$size"
+          echo "$sha  $zip" | sha256sum --check
+          is_draft
+          gh release upload v1.13 "$zip"
+          gh api "$draft/assets?per_page=100" | jq -e --arg file "$zip" --arg digest "sha256:$sha" --argjson bytes "$size" '
+            any(.[]; .name == $file and .state == "uploaded" and .size == $bytes and .digest == $digest)
+          '
