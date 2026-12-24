@@ -2,13 +2,13 @@
 
 大力、阿溜和老焦住在你的 Mac 桌面底下。你敲键盘，他们掏出小键盘跟打。你忙着工作，老焦可能会扔一架纸飞机。落在大力头上，他会扔回去。至于能不能飞回老焦手里，还得看阿溜。
 
-[下载 Mac 版 1.13](https://github.com/LB623/dixia-nasa/releases/tag/v1.13) · [看 25 秒演示](docs/preview.mp4) · [从源码构建](#从源码构建)
+[下载 Mac 版 1.13](https://github.com/LB623/desktop-trio/releases/tag/v1.13) · [看 25 秒演示](docs/preview.mp4) · [从源码构建](#从源码构建)
 
 [![三位像素工友在屋顶跟着你敲键盘](docs/cover.png)](docs/preview.mp4)
 
 ## 第一次见面
 
-适用于 Apple Silicon 和 macOS 13 及以上。下载发行页里的 `DiXiaNaSa-1.13-macOS-arm64.zip`，解压后打开「底下那仨·偷看你上班」。应用只做了本地签名，未经 Apple 公证，系统可能阻止直接打开。也可以在自己的 Mac 上从源码构建。
+适用于 Apple Silicon 和 macOS 13 及以上。下载发行页里的 `desktop-trio-1.13-macOS-arm64.zip`，解压后打开「底下那仨·偷看你上班」。应用只做了本地签名，未经 Apple 公证，系统可能阻止直接打开。也可以在自己的 Mac 上从源码构建。
 
 菜单栏里找「那仨」。桌面版背景透明，屋顶和字幕只出现在演示里。
 
@@ -28,13 +28,13 @@
 需要 Apple Silicon Mac 和带有 macOS 14.2 或更新 SDK 的 Xcode 或 Command Line Tools。仓库里的 Swift 源码与发布版共用 342 件运行素材。首次导入需要下载约 1.71 GB，下载、解包和构建合计建议预留 6 GB 空间。
 
 ```sh
-git clone https://github.com/LB623/dixia-nasa.git
-cd dixia-nasa
+git clone https://github.com/LB623/desktop-trio.git
+cd desktop-trio
 bash Mac/fetch-resources.sh
 bash Mac/Player/build.sh
 ```
 
-已经下载过安装包时，把导入命令换成 `bash Mac/fetch-resources.sh ~/Downloads/DiXiaNaSa-1.13-macOS-arm64.zip`。脚本会核对 SHA-256，只解出素材。构建生成 `Mac/底下那仨·偷看你上班.app`，不会启动应用。修改 Swift 后只需重跑最后一条命令。
+已经下载过安装包时，把导入命令换成 `bash Mac/fetch-resources.sh ~/Downloads/desktop-trio-1.13-macOS-arm64.zip`。脚本会核对 SHA-256，只解出素材。构建生成 `Mac/底下那仨·偷看你上班.app`，不会启动应用。修改 Swift 后只需重跑最后一条命令。
 
 ## 看代码和验证
 

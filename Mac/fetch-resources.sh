@@ -2,8 +2,8 @@
 set -euo pipefail
 
 mac="$(cd "$(dirname "$0")" && pwd)"
-file="DiXiaNaSa-1.13-macOS-arm64.zip"
-url="https://github.com/LB623/dixia-nasa/releases/download/v1.13/$file"
+file="desktop-trio-1.13-macOS-arm64.zip"
+url="https://github.com/LB623/desktop-trio/releases/download/v1.13/$file"
 expected="d8f9f3d3abef51ec32bc423ee6b27131cadf26985d5ad18c719a22c59836d134"
 archive="${1:-$mac/.build/$file}"
 if [[ -e "$mac/Resources" || -L "$mac/Resources" ]]; then
