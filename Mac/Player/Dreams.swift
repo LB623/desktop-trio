@@ -1,0 +1,358 @@
+import SpriteKit
+
+struct ToyBook {
+    struct Timing:Decodable { let branch,peak:Int }
+    struct Pickup:Decodable {
+        struct Beat:Decodable { let parts:[Piece],hands:[Int] }
+        let start:[Int],steps:[Beat]
+    }
+    let poses:Frames
+    let release,extraRelease:[Pickup]
+    let bank:Frames
+    let ordinary,encore:[[Piece]]
+    let timing:Timing
+    init(_ folder:URL) throws {
+        bank=try Frames(folder)
+        let t=try JSONDecoder().decode(Timing.self,from:Data(contentsOf:folder.appendingPathComponent("timing.json")))
+        let all=try JSONDecoder().decode([String:[[Piece]]].self,from:Data(contentsOf:folder.appendingPathComponent("tracks.json")))
+        let ids=bank.order.indices
+        guard let a=all["ordinary"],let b=all["encore"],a.count==b.count,0<t.branch,t.branch<t.peak,t.peak<a.count,
+              (a+b).allSatisfy({!$0.isEmpty && $0.allSatisfy {ids.contains($0.id)}})
+        else { throw CocoaError(.fileReadCorruptFile) }
+        let path=folder.appendingPathComponent("Pickup")
+        let poses=try Frames(path)
+        let tracks=try JSONDecoder().decode([String:[Pickup]].self,from:Data(contentsOf:path.appendingPathComponent("tracks.json")))
+        guard let first=tracks["ordinary"],let extra=tracks["encore"],first.count==a.count,extra.count==b.count,
+              (first+extra).allSatisfy({ track in
+                  track.start.count==4 && track.steps.count==8 && track.steps.allSatisfy { step in
+                      step.hands.count==4 && !step.parts.isEmpty && step.parts.allSatisfy {poses.order.indices.contains($0.id)}
+                  }
+              }) else { throw CocoaError(.fileReadCorruptFile) }
+        self.poses=poses
+        release=first
+        extraRelease=extra
+        ordinary=a
+        encore=b
+        timing=t
+    }
+}
+
+// The actor, palms and moving props have separate masks. Reflections, dust,
+// floor shadows and highlights must never consume the first press.
+final class SoloToy:SKNode {
+    private var layers=[String:SKSpriteNode]()
+    private var solid=[Piece]()
+    private var book:ToyBook?
+    private(set) var role:VisitRole?
+    private(set) var moment:Moment?
+    private var keyboard=Typist()
+    private var reversing=false
+    private var loose=[(SKSpriteNode,CGPoint,Int?)]()
+    private var pickup:ToyBook.Pickup?
+    private var transitionBank:Frames?
+    private var visibleBank:Frames?
+    var recovering:Bool { pickup != nil }
+    private var dropped=0.0
+    private(set) var time=0.0
+    private(set) var boosted=false
+    var sample:Int { Int(time+0.00001) }
+    var playing:Bool { book != nil }
+    var open:Bool { if role==nil,let book { return sample<=book.timing.branch };return false }
+    func begin(_ clip:ToyBook,role:VisitRole?=nil,at frame:Double=0,moment:Moment?=nil) {
+        self.moment=moment
+        keyboard=Typist()
+        self.role=role
+        reversing=false
+        clearTools()
+        book=clip
+        boosted=false
+        time=frame
+        draw()
+    }
+    func boost() { if open { boosted=true } }
+    // Move the panel immediately. The first grip stays exactly where the
+    // player touched it, then both wrists join the usual pickup over 9 ticks.
+    func interrupt() {
+        guard let book else { return }
+        clearTools()
+        let track=(boosted ? book.extraRelease : book.release)[sample]
+        pickup=track
+        transitionBank=book.poses
+        for p in solid where p.name.hasPrefix("prop_") {
+            guard let source=layers[p.name],let texture=source.texture else { continue }
+            let tool=SKSpriteNode(texture:texture)
+            let centre=CGPoint(x:source.position.x+tool.size.width/2,y:source.position.y-tool.size.height/2)
+            tool.position=centre
+            tool.zPosition=p.z
+            parent?.addChild(tool)
+            var hand:Int?
+            if p.name=="prop_mallet" { hand=0 }
+            if p.name=="prop_star" && abs(centre.x-CGFloat(track.start[2]))<28 &&
+                abs(204-centre.y-CGFloat(track.start[3]))<40 { hand=2 }
+            loose.append((tool,centre,hand))
+            source.isHidden=true
+        }
+        for (name,node) in layers where name.hasPrefix("fx_") { node.isHidden=true }
+        solid.removeAll { $0.name.hasPrefix("prop_") }
+        self.book=nil
+        moment=nil
+        role=nil
+    }
+    func settle(_ ticks:Double) {
+        guard recovering || !loose.isEmpty else { return }
+        dropped+=ticks
+        let n=Int(dropped+0.00001)
+        let t=min(1,dropped/10)
+        for (node,centre,hand) in loose {
+            node.setScale(1-t*t)
+            node.alpha=1-t*t*(3-2*t)
+            if let hand,let pickup,n>0 {
+                let wrist=pickup.steps[min(n,8)-1].hands
+                let x=CGFloat(pickup.start[hand]),y=204-CGFloat(pickup.start[hand+1])
+                node.position.x=CGFloat(wrist[hand])+(centre.x-x)*node.xScale
+                node.position.y=204-CGFloat(wrist[hand+1])+(centre.y-y)*node.yScale
+            } else {
+                node.position.y=centre.y-min(max(0,centre.y-node.size.height/2-2),22)*t*t
+            }
+        }
+        if let pickup,let transitionBank,n>0 {
+            if n<=pickup.steps.count { display(pickup.steps[n-1].parts,bank:transitionBank) }
+            else { self.pickup=nil; self.transitionBank=nil; end() }
+        }
+        if t>=1 { clearTools() }
+    }
+    func clearTools() {
+        for (node,_,_) in loose { node.removeFromParent() }
+        loose.removeAll()
+        pickup=nil
+        transitionBank=nil
+        dropped=0
+    }
+    // Before release, the solo and social introductions share the same poses.
+    // Before impact the lookout can settle back without inventing a catch.
+    func withdraw(_ skin:Skin) {
+        if role == .sender,let clip=skin.toy,sample<clip.ordinary.count {
+            book=clip
+            role=nil
+            draw()
+        } else if role != nil { reversing=true }
+    }
+    func end() {
+        role=nil
+        moment=nil
+        book=nil
+        visibleBank=nil
+        solid.removeAll()
+        isHidden=true
+    }
+    func advance(_ ticks:Double,skin:Skin,echo:KeyEcho?=nil) {
+        guard let b=book else { return }
+        let clip=moment.flatMap { skin.moments[$0] } ?? role.flatMap { skin.visits?.clip($0).book } ?? skin.toy
+        if let next=clip,next.ordinary.count==b.ordinary.count { book=next }
+        let old=sample
+        if moment == .type,let echo {
+            time=keyboard.advance(ticks,from:time,echo:echo,finish:boosted)
+        } else { time+=reversing ? -ticks : ticks }
+        // Set down a cancelled throw from the common palm pose. Never
+        // rewind the first catch and launch the paper back onto the hat.
+        if reversing,role == .retort,sample<=b.timing.branch,let original=skin.visits?.receive {
+            begin(original.book,role:.receiver,at:time)
+            return
+        }
+        if time<0 || sample>=b.ordinary.count { end() }
+        else if sample != old || book?.bank !== b.bank { draw() }
+    }
+    private func draw() {
+        guard let b=book else { return }
+        display((boosted ? b.encore : b.ordinary)[sample],bank:b.bank)
+    }
+    private func display(_ parts:[Piece],bank:Frames) {
+        visibleBank=bank
+        isHidden=false
+        for layer in layers.values { layer.isHidden=true }
+        solid.removeAll(keepingCapacity:true)
+        for p in parts {
+            let node:SKSpriteNode
+            if let current=layers[p.name] { node=current }
+            else {
+                node=SKSpriteNode()
+                node.anchorPoint=CGPoint(x:0,y:1)
+                node.name=p.name
+                layers[p.name]=node
+                addChild(node)
+            }
+            let texture=bank[p.id]
+            if texture !== node.texture { node.texture=texture; node.size=texture.size() }
+            node.position=CGPoint(x:p.x,y:204-p.y)
+            node.zPosition=p.z
+            node.isHidden=false
+            if !p.name.hasPrefix("fx_") && !p.name.lowercased().contains("shadow") { solid.append(p) }
+        }
+    }
+    func bodyHit(_ x:Int,_ y:Int)->Bool {
+        guard recovering,let visibleBank else { return false }
+        return solid.contains { visibleBank.hit($0.id,x-$0.x,y-$0.y) }
+    }
+    func hit(_ x:Int,_ y:Int)->Bool {
+        guard let b=book else { return false }
+        return solid.contains { b.bank.hit($0.id,x-$0.x,y-$0.y) }
+    }
+}
+
+struct DreamBook {
+    let bank:Frames
+    let frames:[String:[Int]]
+    static let themes=["dali","aliu","laojiao"]
+    init(_ url:URL) throws {
+        bank=try Frames(url)
+        frames=try JSONDecoder().decode([String:[Int]].self,from:Data(contentsOf:url.appendingPathComponent("tracks.json")))
+        let ids=bank.order.indices
+        for key in Self.themes+["spark"] {
+            guard let seq=frames[key],seq.count==(key=="spark" ? 48 : 72),seq.allSatisfy(ids.contains)
+            else { throw CocoaError(.fileReadCorruptFile) }
+        }
+    }
+}
+
+final class DreamBubble:SKNode {
+    let book:DreamBook
+    private let cloud=SKSpriteNode()
+    private var fading:SKSpriteNode?
+    private var releaseTime=0.0
+    let owner:String
+    private(set) var theme:String
+    private(set) var generation=0
+    private var age=0.0
+    private var changedAt = -60.0
+    private var imageID=0
+    private let phase:Double
+    var available:Bool { !isHidden && age>=26 && age-changedAt>=23 && !isPaused }
+
+    init(_ owner:String,book:DreamBook) {
+        self.book=book
+        self.owner=owner
+        theme=owner
+        phase=Double(DreamBook.themes.firstIndex(of:owner) ?? 0)*1.77
+        super.init()
+        zPosition=45
+        isHidden=true
+        addChild(cloud)
+    }
+    required init?(coder:NSCoder) { fatalError() }
+    // The hit mask retires immediately, the sky closes over twelve ticks.
+    func dismiss() {
+        if !isHidden,let texture=cloud.texture,let parent {
+            discardFade()
+            let echo=SKSpriteNode(texture:texture)
+            echo.zPosition=zPosition
+            echo.position=position
+            echo.setScale(xScale)
+            echo.alpha=alpha
+            parent.addChild(echo)
+            fading=echo
+            releaseTime=0
+        }
+        clear()
+    }
+    func releaseFrame(_ delta:Double) {
+        guard let echo=fading else { return }
+        releaseTime+=delta
+        let t=min(1,releaseTime/12)
+        let ease=t*t*(3-2*t)
+        echo.setScale(xScale*(1-0.65*ease))
+        echo.alpha=alpha*(1-ease)
+        echo.position.y=position.y+ease*10
+        if t>=1 { discardFade() }
+    }
+    func discardFade() {
+        fading?.removeFromParent()
+        fading=nil
+    }
+    func clear() {
+        if !isHidden { generation+=1 }
+        isHidden=true
+        age=0
+        theme=owner
+        changedAt = -60
+    }
+    func change(to name:String) {
+        theme=name
+        changedAt=age
+        generation+=1
+    }
+    func alternate() {
+        let index=DreamBook.themes.firstIndex(of:theme) ?? 0
+        change(to:DreamBook.themes[(index+1)%DreamBook.themes.count])
+    }
+    func show(age t:Double,x:CGFloat) {
+        guard t>0,let track=book.frames[theme] else { clear();return }
+        age=t
+        let bob=sin(phase+t*0.039)+0.4*sin(phase*2+t*0.021)
+        let rise=min(1,t/24)
+        let scale=rise*(2-rise)+0.092*sin(.pi*rise)
+        let impact=min(1,(age-changedAt)/22)
+        let pulse=1+0.105*sin(2 * .pi * impact)*(1-impact)
+        position=CGPoint(x:x*2,y:(204+67+3*bob-22*(1-rise)).rounded())
+        setScale(scale*pulse)
+        alpha=min(1,t/10)
+        imageID=track[Int(t/2+phase*9)%track.count]
+        let texture=book.bank[imageID]
+        if texture !== cloud.texture { cloud.texture=texture; cloud.size=texture.size() }
+        isHidden=false
+    }
+    // Point is in the same downward-positive local space as the actor.
+    func hit(_ p:CGPoint)->Bool {
+        guard available else { return false }
+        let x=(p.x*2-position.x)/xScale+cloud.size.width/2
+        let y=(p.y*2+position.y-204)/yScale+cloud.size.height/2
+        return book.bank.hit(imageID,Int(floor(x)),Int(floor(y)))
+    }
+}
+
+// The same curved route is sampled by the compact non-interactive courier
+// panel and by the offscreen renderer. Never cover the whole desktop.
+final class DreamFlight {
+    let source,target:DreamBubble
+    let from,to:CGPoint
+    let duration:Int
+    let lift:CGFloat
+    let right:Bool
+    private let original:(Int,Int)
+    private(set) var time=0.0
+    private(set) var finished=false
+    private(set) var delivered=false
+    var fraction:Double { min(1,time/Double(duration)) }
+    var point:CGPoint {
+        let u=fraction,t=u*u*(3-2*u)
+        let loop=source === target
+        return CGPoint(x:from.x+(to.x-from.x)*t+(loop ? 19*sin(t*2 * .pi) : 0),
+                       y:from.y+(to.y-from.y)*t+lift*sin(.pi*t))
+    }
+    var texture:SKTexture { source.book.bank[source.book.frames["spark"]![Int(time)%48]] }
+    var opacity:CGFloat { max(0,min(1,fraction*7,(1-fraction)*7)) }
+    init(source:DreamBubble,target:DreamBubble,from:CGPoint,to:CGPoint,ceiling:CGFloat) {
+        self.source=source;self.target=target
+        self.from=from;self.to=to
+        original=(source.generation,target.generation)
+        let distance=hypot(to.x-from.x,to.y-from.y)
+        duration=min(95,34+Int(distance/16))
+        lift=max(0,min(88,30+distance*0.11,ceiling-max(from.y,to.y)-18))
+        right=to.x>=from.x
+    }
+    func advance(_ step:Double) {
+        guard !finished else { return }
+        guard source.available,target.available,original==(source.generation,target.generation) else { cancel();return }
+        time+=step
+        if fraction>=1 {
+            if source === target || source.theme==target.theme { source.alternate() }
+            else {
+                let theme=source.theme
+                source.change(to:target.theme)
+                target.change(to:theme)
+            }
+            delivered=true
+            finished=true
+        }
+    }
+    func cancel() { finished=true }
+}

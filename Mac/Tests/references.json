@@ -1,0 +1,38 @@
+{
+  "relay": {
+    "csv": "959c4dbdb6c3e103646afbf7d1b9f630cb42ff07bc4a64895dee02eba4787a9a",
+    "mp4": "7a9866ce86a11480fff45a9e122a450074e4bc7bc6031dc308ebdebfcbc5d519"
+  },
+  "relayhalf": {
+    "csv": "a9efc44f550959e0887999b9853ffd32b47a0056be0bd80dfb93caf56347f880",
+    "mp4": "3cdeb9d2a8c279f966f5f574e73328b20b3e43bd7d5b4c2a626e25dc2f23d9e5"
+  },
+  "reverse": {
+    "csv": "fbacea629d6859070f9d00730030950a2c31360eab4a510a45234b1471903550",
+    "mp4": "dccb05e26afa40d44f0764e55974609be1ee83502d127349665cd59da5cdd06d"
+  },
+  "reversehalf": {
+    "csv": "cb197fec3cecd270e741e49eb1202ffc49ec953356df19310b62c3c9eab3b680",
+    "mp4": "4d1dfce94de76b30b3fb89ea701e5edabf5355d46610d6838c90f0b73ad08490"
+  },
+  "stack": {
+    "csv": "c7f1c29f9f08d1fe1576c02d9b3557d1338d03cf2bc64ca01bdc97381b81f5a9",
+    "mp4": "ff7edc3e95300667eab7c224e439f6d0cbd608c6a9b5019680d1a07c5a326220"
+  },
+  "stackhalf": {
+    "csv": "58a8e3c1f857fdc9880d9fb5284f0d6fbb0c79315ed912af4c03c18779971ef5",
+    "mp4": "a1691c8bd652d3427ddaef9e2d107ba9fbf8b00ff72cc41d6108f4299f3c6fbe"
+  },
+  "up": {
+    "csv": "8158a02ea1c6f7393076cf18ed2e7482e904652612d5ca7fa5194aa9cc4223c7",
+    "mp4": "931cd50f0ee15a925742b0d65bb120d4ce257d824e32d2a862bc525e3639de52"
+  },
+  "uphalf": {
+    "csv": "8ece2e2cbed0628d51717cbc3a83fbf76bd600bd048e85a9d272c6be337f3a09",
+    "mp4": "d0f2e380ef2d5e0f9a01ae5889a96ef0babec5bfa9b50fbd49ee5ae3ffd2ad57"
+  },
+  "aliu/classic": "a228a3b488f22cfa5979768ace0778c9c19dfe63f67528b1697c357590a4984f",
+  "dali/classic": "7e41f0173036f63703ede36367e5fa716aabbeeeecf7f621056f48e96d01c624",
+  "dali/night": "dec23b6044ed70188e75bf66c9db76176b9b62955ba6402496a88fb08b0ab47f",
+  "laojiao/classic": "c7657fa0517199880047403fcb8a614682a3f089aecd6b85933629e600315047"
+}

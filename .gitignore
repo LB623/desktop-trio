@@ -1,0 +1,17 @@
+.DS_Store
+._*
+.env
+.env.*
+*.app/
+*.mkv
+*.zip
+*.dSYM/
+__pycache__/
+.venv/
+*.pyc
+/dist/
+/Mac/Resources/
+/Mac/Packed/
+/Mac/Review/
+/Mac/.build/
+/.review-test-*/
