@@ -120,7 +120,7 @@ private final class Surface {
                         require(markers.count<=1 && (n<410 || markers.isEmpty),"locator did not retire")
                     }
                     if n==start && !auto {
-                        require(v.request(dodge || stacked || battle ? [.plane] : Visit.allCases,ending:ending),"request")
+                        require(v.request(dodge || stacked || battle ? [.plane] : Visit.trio,ending:ending),"request")
                         events.append("request")
                     }
                     if let path=v.route,v.air.showing,let age=v.age {
@@ -251,7 +251,7 @@ private final class Surface {
         }
         require(!v.engaged,"not finished \(mode)")
         require(dodge ? (dragAt != nil && arrivals.isEmpty) : arrivals==launched,"arrival")
-        require(launched==(battle ? [.plane,.plane] : (dodge || stacked) ? [.plane] : Visit.allCases),"launched \(launched)")
+        require(launched==(battle ? [.plane,.plane] : (dodge || stacked) ? [.plane] : Visit.trio),"launched \(launched)")
         require(battle==turned && steal==stolen,"return \(turned) steal \(stolen) in \(name)")
         require(name != "cheer" || taps==2,"cheer gestures")
         require(name != "slip" || dragAt != nil,"failed to interrupt jump")

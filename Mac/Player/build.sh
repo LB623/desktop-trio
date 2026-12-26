@@ -24,6 +24,9 @@ for file in Moments/{dali,night,aliu,laojiao}/{type,cinema,cell,heat,coffee}/{tr
 done
 
 for file in Hatch/{dali,night,aliu,laojiao,props}/{tracks.json,poses.bin,index.json} \
+    Lantern/air/{tracks.json,poses.bin,index.json} \
+    Lantern/{dali,night}/{catch,reply}/{tracks.json,timing.json,socket.json,poses.bin,index.json,Pickup/tracks.json,Pickup/poses.bin,Pickup/index.json} \
+    Lantern/{xiaoman,star}/{send,reply}/{tracks.json,timing.json,socket.json,poses.bin,index.json,Pickup/tracks.json,Pickup/poses.bin,Pickup/index.json} \
     Characters/xiaoman/Skins/{classic,night}/{scene.json,anchors.json,hit.bin,index.json,poses.bin} \
     Characters/xiaoman/{character,behavior}.json \
     {Toys/{xiaoman,star},Moments/{xiaoman,star}/{type,cinema,cell,heat,coffee}}/{tracks.json,timing.json,poses.bin,index.json,Pickup/tracks.json,Pickup/poses.bin,Pickup/index.json}; do
@@ -49,8 +52,8 @@ cat >"$contents/Info.plist" <<'PLIST'
     <key>CFBundleExecutable</key><string>VisitLive</string>
     <key>CFBundleIconFile</key><string>AppIcon.icns</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleVersion</key><string>19</string>
-    <key>CFBundleShortVersionString</key><string>1.19</string>
+    <key>CFBundleVersion</key><string>20</string>
+    <key>CFBundleShortVersionString</key><string>1.20</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>

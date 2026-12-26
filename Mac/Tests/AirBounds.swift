@@ -13,7 +13,7 @@ import SpriteKit
         for frame in frames {
             let xs=[frame.minX+60,frame.minX+155,frame.minX+168,frame.minX+174,frame.minX+175,frame.minX+204,frame.midX-40,frame.maxX-140]
             let points=xs.flatMap { x in [frame.minY+2,frame.midY-52,frame.maxY-175].map { CGPoint(x:x,y:$0) } }
-            for pass in ["plane","star","bubble","return","intercept"] {
+            for pass in ["plane","star","bubble","firefly","return","intercept"] {
                 let k=Visit.allCases.first { $0.art==pass } ?? .plane
                 var steps=0,paths=0,maxAngle=0.0,peak=0.0,closest=Double.infinity
                 var worst="",worstAim="",maxSlip=0.0
@@ -35,6 +35,7 @@ import SpriteKit
                         }
                         guard var flight=visits.route else { fatalError("No flight for \(p) to \(q)") }
                         var flights=[flight]
+                        if k == .firefly { flights.append(AirPath(k,from:duo[1],to:duo[0],screen:frame,returning:true)) }
                         if pass=="return" {
                             flights=[AirPath(.plane,from:duo[1],to:duo[0],screen:frame,returning:true)]
                         }
@@ -58,7 +59,7 @@ import SpriteKit
                         for trial in flights {
                         flight=trial
                         precondition(flight.start==flight.point(0) && flight.end==flight.point(1))
-                        let rad=CGFloat(k == .plane ? 22 : 17)
+                        let rad=CGFloat(k == .plane ? 22 : k == .firefly ? 20:17)
                         var last=flight.start,angle=flight.angle(0)
                         for i in 0...flight.ticks {
                             let u=Double(i)/Double(flight.ticks)

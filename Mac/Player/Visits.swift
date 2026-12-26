@@ -39,22 +39,24 @@ struct VisitClips {
 }
 
 enum Visit:Int,CaseIterable {
-    case plane,star,bubble
+    case plane,star,bubble,firefly
+    static let trio:[Visit]=[.plane,.star,.bubble]
     var title:String {
         switch self {
         case .plane: return "老焦的飞机落到大力帽上"
         case .star: return "大力弹颗星星给阿溜"
         case .bubble: return "阿溜吹泡泡粘老焦胡子"
+        case .firefly: return "萤火接力 · 小满和大力"
         }
     }
     var sender:String {
-        switch self { case .plane:return "laojiao"; case .star:return "dali"; case .bubble:return "aliu" }
+        switch self { case .plane:return "laojiao"; case .star:return "dali"; case .bubble:return "aliu"; case .firefly:return "xiaoman" }
     }
     var receiver:String {
-        switch self { case .plane:return "dali"; case .star:return "aliu"; case .bubble:return "laojiao" }
+        switch self { case .plane,.firefly:return "dali"; case .star:return "aliu"; case .bubble:return "laojiao" }
     }
     var art:String {
-        switch self { case .plane:return "plane"; case .star:return "star"; case .bubble:return "bubble" }
+        switch self { case .plane:return "plane"; case .star:return "star"; case .bubble:return "bubble"; case .firefly:return "firefly" }
     }
 }
 
@@ -81,8 +83,8 @@ struct AirPath {
     private let wave:CGFloat
     init(_ kind:Visit,from a:VisitActor,to b:VisitActor,screen:CGRect,returning:Bool=false,via:CGPoint?=nil) {
         self.kind=kind
-        let one=a.stage.skin.visits!.clip(returning ? .retort : .sender).socket
-        let two=b.stage.skin.visits!.clip(returning ? .reply : .receiver).socket
+        let one=a.stage.skin.visitClip(returning ? .retort : .sender,for:kind)!.socket
+        let two=b.stage.skin.visitClip(returning ? .reply : .receiver,for:kind)!.socket
         let l=a.stage.state.facingLeft, r=b.stage.state.facingLeft
         let s=one.point(a.origin,l),e=two.point(b.origin,r)
         let direction:CGFloat=l ? -1 : 1
@@ -90,7 +92,7 @@ struct AirPath {
         start=s;end=e
         let dx=abs(e.x-s.x),dy=abs(e.y-s.y)
         let side=l==r
-        let extra:CGFloat=returning ? 49 : kind == .star ? 95 : kind == .bubble ? 65 : 69
+        let extra:CGFloat=kind == .firefly ? (returning ? 47:58) : returning ? 49 : kind == .star ? 95 : kind == .bubble ? 65 : 69
         let top=min(screen.maxY-25,max(s.y,e.y)+extra+min(dx*0.13,142))
         func limit(_ x:CGFloat)->CGFloat { max(screen.minX+25,min(screen.maxX-25,x)) }
         let midX=side ? limit((s.x+e.x)/2+direction*(95+min(96,dy*0.24))) : (s.x+e.x)/2
@@ -114,7 +116,7 @@ struct AirPath {
             down=CGPoint(x:limit(midX+direction*crest*2*(1-k)),y:top)
         }
         let reach=min(0.52*first,14+dx*0.27)
-        let push=kind == .plane ? min(leftRise*0.65,first*0.51) : kind == .star ? leftRise*0.67 : leftRise*0.32
+        let push=kind == .plane ? min(leftRise*0.65,first*0.51) : kind == .star ? leftRise*0.67 : kind == .firefly ? min(65,leftRise*0.71):leftRise*0.32
         let dx0=kind == .plane ? min(push*(returning ? 0.839 : 0.325),side ? 75 : reach) :
             (side ? min(75,first*0.24) : kind == .star ? min(reach,5+dx*0.1) : reach)
         lead=CGPoint(x:limit(s.x+direction*dx0),y:s.y+push)
@@ -122,9 +124,17 @@ struct AirPath {
             (kind == .plane ? min(last*0.46,rightRise*0.72,dx*0.28+13) : min(last*0.4,dx*0.24+14))
         let dy1=kind == .plane ? min(rightRise,approach*(returning ? 0.404 : 0.675)) :
             (side && e.y>s.y ? rightRise : kind == .star ? rightRise*0.65 : min(rightRise,10+dx*0.01))
-        brake=CGPoint(x:limit(e.x+(r ? -approach : approach)),y:e.y+dy1)
-        wave=kind == .bubble ? min(6,max(0,screen.maxY-19-top)) : 0
-        ticks=max(two.cue+14,Int((min(440,39+(first+last)/(kind == .bubble ? 7.2 : 9.3))).rounded()))
+        if kind == .firefly {
+            // Hover above the landing spot, then fold the wings on contact.
+            let dx=min(17,approach*0.44)
+            brake=CGPoint(x:limit(e.x+(r ? -dx:dx)),y:e.y+min(38,rightRise*0.71))
+            wave=min(9,max(0,screen.maxY-20-top))
+            ticks=max(two.cue+14,Int(min(460,47+(first+last)/6.7).rounded()))
+        } else {
+            brake=CGPoint(x:limit(e.x+(r ? -approach : approach)),y:e.y+dy1)
+            wave=kind == .bubble ? min(6,max(0,screen.maxY-19-top)) : 0
+            ticks=max(two.cue+14,Int((min(440,39+(first+last)/(kind == .bubble ? 7.2 : 9.3))).rounded()))
+        }
         if let via {
             passOver(via)
             return
@@ -135,7 +145,7 @@ struct AirPath {
         let arc=(0...ticks).map { rawPoint(CGFloat($0)/CGFloat(ticks)) }
         var previous=one.angle
         for (a,b) in zip(arc,arc.dropFirst()) {
-            var cost=max(1,hypot(b.x-a.x,b.y-a.y)/12)
+            var cost=max(1,hypot(b.x-a.x,b.y-a.y)/(kind == .firefly ? 8:12))
             if kind == .plane {
                 let heading=atan2(a.y-b.y,direction*(b.x-a.x))*180 / .pi
                 cost=max(cost,abs((heading-previous).remainder(dividingBy:360))/6)
@@ -257,7 +267,7 @@ struct AirPath {
         return p
     }
     func angle(_ u:CGFloat)->CGFloat {
-        if kind == .bubble { return 0 }
+        if kind == .bubble || kind == .firefly { return 0 }
         if kind == .star { return out.angle*(1-u)+into.angle*u+360*u*u*(3-2*u) }
         let index=max(0,min(CGFloat(ticks),u*CGFloat(ticks)))
         let i=Int(index)
@@ -272,6 +282,8 @@ final class AirScene:SKScene {
     static let side:CGFloat=132
     private let bank:Frames
     private let tracks:[String:[Int]]
+    private let lantern:Frames
+    private let wings,motes:[Int]
     private let parcel=SKSpriteNode()
     private let beads=(0..<6).map { _ in SKSpriteNode() }
     private(set) var point=CGPoint.zero
@@ -285,6 +297,13 @@ final class AirScene:SKScene {
         for (key,n) in [("plane",180),("star",180),("bubble",40),("trail",3),("roll",1800),("shine",51)] {
             guard let a=tracks[key],a.count==n,a.allSatisfy(frames.order.indices.contains) else { throw CocoaError(.fileReadCorruptFile) }
         }
+        let lamp=resources.appendingPathComponent("Lantern/air")
+        lantern=try Frames(lamp)
+        let poses=try JSONDecoder().decode([String:[Int]].self,from:Data(contentsOf:lamp.appendingPathComponent("tracks.json")))
+        guard let art=poses["firefly"],art.count==24,let path=poses["trail"],path.count==8,
+              (art+path).allSatisfy(lantern.order.indices.contains) else { throw CocoaError(.fileReadCorruptFile) }
+        wings=art
+        motes=path
         super.init(size:CGSize(width:Self.side*2,height:Self.side*2))
         backgroundColor = .clear
         scaleMode = .aspectFit
@@ -321,7 +340,10 @@ final class AirScene:SKScene {
         let roll=kind == .plane && path.left != path.otherLeft ?
             Int((16*min(1,max(0,(bankTime-0.32)/0.36))).rounded()) : 0
         let image:SKTexture
-        if kind == .bubble {
+        if kind == .firefly {
+            let cycle=max(1,(CGFloat(path.ticks)/CGFloat(wings.count)).rounded())
+            image=lantern[wings[Int((u*CGFloat(wings.count)*cycle).rounded())%wings.count]]
+        } else if kind == .bubble {
             let flipped=path.otherLeft != path.left
             let frame=Int((u*(flipped ? 50 : 10)).rounded())
             image=bank[tracks[flipped ? "shine" : "bubble"]![frame]]
@@ -340,10 +362,10 @@ final class AirScene:SKScene {
         parcel.position=center
         parcel.texture=image
         parcel.size=image.size()
-        parcel.xScale=direction*scale
+        parcel.xScale=kind == .firefly ? scale:direction*scale
         parcel.zRotation=0
         parcel.yScale=roll==16 ? -scale : scale
-        let trail=bank[tracks["trail"]![kind.rawValue]]
+        let trail=kind == .firefly ? nil:bank[tracks["trail"]![kind.rawValue]]
         for (i,node) in beads.enumerated() {
             let lag=CGFloat(i+1)*(kind == .bubble ? 3.8 : 2.5)
             let q=path.point(max(0,u-lag/CGFloat(path.ticks)))
@@ -352,8 +374,9 @@ final class AirScene:SKScene {
             node.isHidden = d<15 || d>58 || age<lag
             if node.isHidden { continue }
             let size=CGFloat(1)-CGFloat(i)*0.115
-            node.texture=trail
-            node.size=trail.size()
+            let tile=trail ?? lantern[motes[(Int(age)+2*i)%motes.count]]
+            node.texture=tile
+            node.size=tile.size()
             node.position=CGPoint(x:center.x+2*x,y:center.y+2*y+sin(age*0.3+Double(i)*1.8)*5)
             node.setScale(size)
             node.alpha=min(1,(1-u)*7,(d-15)/6,(58-d)/9)*size
@@ -505,22 +528,22 @@ final class Visits {
     }
 
     private func turnBack(_ beat:Pair,_ actors:[VisitActor],_ screen:CGRect)->Pair? {
-        guard beat.kind == .plane,!beat.returning,ending != .pocket,beat.landed,
-              beat.b.toy.role == .receiver,beat.b.toy.sample==beat.b.skin.visits?.reply?.book.timing.branch,
+        let kind=beat.kind
+        guard (kind == .plane && ending != .pocket) || kind == .firefly,!beat.returning,beat.landed,
+              beat.b.toy.role == .receiver,beat.b.toy.sample==beat.b.skin.visitClip(.retort,for:kind)?.book.timing.branch,
               let old=beat.path,let p=actors.first(where:{$0.stage===beat.b}),
               let q=actors.first(where:{$0.stage===beat.a}),
-              beat.a.visitReady,beat.b.acceptsVisits,beat.b.skin.visits?.reply != nil,
-              beat.a.skin.visits?.reply != nil,
+              beat.a.visitReady,beat.b.acceptsVisits,beat.a.skin.visitClip(.reply,for:kind) != nil,
               beat.b.state.requestedLeft==beat.right,beat.a.state.requestedLeft==beat.left,
               old.out.point(q.origin,beat.left)==old.start,old.into.point(p.origin,beat.right)==old.end
         else { return nil }
-        let middle=bystander(actors,p,q)
+        let middle=kind == .plane ? bystander(actors,p,q) : nil
         let hand=middle.map { $0.stage.skin.visits!.reply!.socket.point($0.origin,beat.left) }
-        var reply=Pair(kind:.plane,a:beat.b,b:beat.a,originalA:beat.originalB,originalB:beat.originalA,
+        var reply=Pair(kind:kind,a:beat.b,b:beat.a,originalA:beat.originalB,originalB:beat.originalA,
                        left:beat.right,right:beat.left,returning:true,window:middle)
-        reply.path=AirPath(.plane,from:p,to:q,screen:screen,returning:true,via:hand)
+        reply.path=AirPath(kind,from:p,to:q,screen:screen,returning:true,via:hand)
         reply.time=beat.b.toy.time
-        reply.a.beginVisit(.retort,at:reply.time)
+        reply.a.beginVisit(.retort,of:kind,at:reply.time)
         return reply
     }
 
@@ -568,7 +591,8 @@ final class Visits {
         guard let p=actors.first(where:{$0.id==kind.sender}),
               let q=actors.first(where:{$0.id==kind.receiver}) else { return false }
         let a=p.stage,b=q.stage
-        guard a.visitReady,b.visitReady else { return false }
+        guard a.visitReady,b.visitReady,a.skin.visitClip(.sender,for:kind) != nil,
+              b.skin.visitClip(.receiver,for:kind) != nil else { return false }
         let dx=q.origin.x-p.origin.x, dy=q.origin.y-p.origin.y
         guard Self.haveRoom(p.origin,q.origin) else { return false }
         let stacked=abs(dx)<165 && abs(dy)>=104
@@ -629,7 +653,7 @@ final class Visits {
             guard let source,let target else { finish(false);return }
             if a.visitReady,b.visitReady {
                 beat.path=AirPath(beat.kind,from:source,to:target,screen:screen)
-                a.beginVisit(.sender)
+                a.beginVisit(.sender,of:beat.kind)
             } else {
                 beat.waiting+=1
                 if beat.waiting>150 || a.pressed || b.pressed { finish(false);return }
@@ -653,7 +677,7 @@ final class Visits {
         }
         let landing=Double(beat.stolen ? path.crossing! : path.ticks)
         if !beat.receiving && beat.age>=landing-Double(path.into.cue) {
-            b.beginVisit(beat.catching)
+            b.beginVisit(beat.catching,of:beat.kind)
             // A mid-flight change from half to full speed can step across
             // the start of anticipation by half a tick.
             b.stepVisit(beat.age-(landing-Double(path.into.cue)))

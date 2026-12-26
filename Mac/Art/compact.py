@@ -26,6 +26,8 @@ def partners(root):
             yield root/'Toys'/classic/suffix,root/'Toys'/night/suffix
             for name in ('type','cinema','heat','cell','coffee'):
                 yield root/'Moments'/classic/name/suffix,root/'Moments'/night/name/suffix
+            for name in ('send' if classic=='xiaoman' else 'catch','reply'):
+                yield root/'Lantern'/classic/name/suffix,root/'Lantern'/night/name/suffix
     for group in ('Events','Show','Hatch'):
         yield root/group/'dali',root/group/'night'
     for name in ('send','catch','reply'):

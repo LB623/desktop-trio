@@ -69,13 +69,13 @@ final class Stage: SKScene {
     }
     var acceptsVisits:Bool {
         !gathering && !playbackPaused && !state.sleeping && !state.sleepRequested &&
-        !state.dragging && !state.called && state.pointerEnabled && skin.visits != nil
+        !state.dragging && !state.called && state.pointerEnabled && (skin.visits != nil || !skin.lantern.isEmpty)
     }
-    func beginVisit(_ role:VisitRole,at time:Double=0) {
-        guard let book=skin.visits?.clip(role).book else { return }
+    func beginVisit(_ role:VisitRole,of kind:Visit?=nil,at time:Double=0) {
+        guard let book=skin.visitClip(role,for:kind)?.book else { return }
         synced=true
         nextPlay=max(nextPlay,state.time+9)
-        toy.begin(book,role:role,at:time)
+        toy.begin(book,role:role,at:time,visit:kind)
         presentPose()
     }
     func stepVisit(_ dt:Double) {

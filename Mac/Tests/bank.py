@@ -19,6 +19,8 @@ def classic(folder):
         role=base
     elif base.parent.parent.name=='Moments' and base.name in ('type','cinema','heat','cell','coffee'):
         role=base.parent
+    elif base.parent.parent.name=='Lantern' and base.name in ('catch' if base.parent.name=='night' else 'send','reply'):
+        role=base.parent
     elif base.parent.parent.name=='Visits' and base.name in ('send','catch','reply') and base.parent.name=='night':
         role=base.parent
     else:

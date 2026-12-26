@@ -210,7 +210,7 @@ struct PocketScene {
     }
 
     private func flight(_ visits:Visits,_ solos:[Stage],_ s:inout Pocket.Show) {
-        guard let kind=visits.playing,let path=visits.route,let age=visits.age else { return }
+        guard let kind=visits.playing,kind != .firefly,let path=visits.route,let age=visits.age else { return }
         let from=visits.returning ? kind.receiver : kind.sender
         let to=visits.stolen ? "aliu" : visits.returning ? kind.sender : kind.receiver
         func slot(_ key:String)->Int? {
@@ -228,10 +228,54 @@ struct PocketScene {
         case .star: s.prop = .star
         case .bubble: s.prop = .bubble
         case .plane: s.prop = .plane
+        case .firefly: return
         }
         s.flightLeft=d<0
         s.x=start+10*d+Int((Double(end-start-20*d)*t).rounded())
         s.y=14-Int((10*sin(.pi*t)).rounded())
+    }
+
+    // Retain the v1 star for older boards. A focused star in a solo scene
+    // marks the lamp. Keep actor IDs stable even when the roster is reordered.
+    private func lantern(_ visits:Visits?,_ solos:[Stage],_ s:inout Pocket.Show) {
+        let child=s.actors.firstIndex { $0.role == .xiaoman }
+        let partner=s.actors.firstIndex { $0.role == .dali }
+        guard let focus=child ?? partner else { return }
+        // An actor can leave after releasing the lamp. The rest of the cast
+        // is recentered, so reserve a virtual launching spot on the open side.
+        let d:Int
+        if let child,let partner { d=child<partner ? 1:-1 }
+        else { d=(s.actors[focus].x<64) == (child != nil) ? 1:-1 }
+        for i in [child,partner].compactMap({$0}) {
+            if s.actors[i].move == .launch || s.actors[i].move == .receive {
+                s.actors[i].left = i==child ? d<0 : d>0
+            }
+        }
+        if let v=visits,v.playing == .firefly,v.air.showing,let path=v.route,let age=v.age {
+            let t=min(1,max(0,age/Double(path.ticks)))
+            let a=(child.map { s.actors[$0].x } ?? s.actors[focus].x-d*34)+d*11
+            let b=(partner.map { s.actors[$0].x } ?? s.actors[focus].x+d*34)-d*(v.returning ? 11:8)
+            let start=v.returning ? b:a,end=v.returning ? a:b
+            s.x=start+Int((Double(end-start)*t).rounded())
+            let y=12-(v.returning ? 0:8*t)
+            s.y=max(3,Int((y-9*sin(.pi*t)+sin(4 * .pi*t)).rounded()))
+            s.flightLeft=end<start
+        } else if let owner=solos.first(where:{$0.toy.hasLantern}),
+                  let i=s.actors.firstIndex(where:{$0.id==ids[owner.actor.actorID]}) {
+            let actor=s.actors[i],f=owner.toy.sample
+            let side=actor.left ? -1:1
+            s.owners=1<<i
+            s.x=actor.x+side*11
+            s.y=12
+            if actor.role == .dali && f<84 {
+                // Stop on the brim, bounce once, and drop into the palm.
+                let u=max(0,Double(f-64)/20)
+                s.x=actor.x+side*(8+Int((3*u+2*sin(.pi*u)).rounded()))
+                s.y=max(3,Int((4+8*u*u-3*sin(.pi*u)).rounded())+(f==38 ? 1:0))
+            }
+        } else { return }
+        s.prop = .star
+        s.focus=s.actors[focus].id
     }
 
     // A crate and its carrier share the first 60 columns. Change the side
@@ -281,7 +325,9 @@ struct PocketScene {
         if let table { scene(table,&s) }
         else {
             s.slow=extra.allSatisfy { $0.state.slow }
-            if let visits { flight(visits,solos,&s) }
+            if visits?.playing == .firefly || extra.contains(where:{$0.toy.hasLantern}) {
+                lantern(visits,solos,&s)
+            } else if let visits { flight(visits,solos,&s) }
             if s.prop == .none,let carrier=extra.first(where:{ $0.actor.hasCrate && $0.boxOpacity>0 }) {
                 soloCrate(carrier,&s)
             }

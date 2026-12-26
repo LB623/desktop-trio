@@ -7,6 +7,7 @@ import sys
 
 import numpy as np
 from PIL import Image,ImageDraw,ImageFont
+from alpha import premultiplied
 from deskpreview import rooftop
 
 out=Path(sys.argv[1])
@@ -131,7 +132,7 @@ def frame(i):
 # Set the 60 Hz time base explicitly before mixing MKV with raw frames.
 keep='+'.join(f'between(n,{i+a},{i+b-1})' for name,a,b,_ in cuts
               for i in [first(mac,lambda m:m['take']==name)])
-graph=('[1:v]settb=1/60,setpts=N[fg];[0:v][fg]overlay=shortest=1:alpha=premultiplied:format=rgb,'
+graph=(f'[1:v]{premultiplied}settb=1/60,setpts=N[fg];[0:v][fg]overlay=shortest=1:alpha=premultiplied:format=rgb,'
        'format=yuv420p,split=3[all][b][c];[b]setpts=2*N,fps=60:round=up[slow];'
        f"[c]select='{keep}',settb=1/60,setpts=N[film]")
 targets=[('all','完整双屏',len(mac)),('slow','完整半速',len(mac)*2),('film','口袋工地',sum(b-a for _,a,b,_ in cuts))]

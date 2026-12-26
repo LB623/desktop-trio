@@ -87,6 +87,7 @@ final class Frames {
             url=owner.appendingPathComponent(key)
         } else if let key=role(owner.lastPathComponent),
             (root.lastPathComponent=="Moments" && ["type","cinema","heat","cell","coffee"].contains(base.lastPathComponent)) ||
+            (root.lastPathComponent=="Lantern" && [key=="dali" ? "catch":"send","reply"].contains(base.lastPathComponent)) ||
             (root.lastPathComponent=="Visits" && key=="dali" && ["send","catch","reply"].contains(base.lastPathComponent)) {
             url=root.appendingPathComponent(key).appendingPathComponent(base.lastPathComponent)
         } else { throw CocoaError(.fileReadCorruptFile) }

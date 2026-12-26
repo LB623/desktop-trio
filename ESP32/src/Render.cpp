@@ -991,7 +991,14 @@ void render(const Snapshot &s, uint8_t *pixels) {
             else p.hand(side).x=p.x+side*6;
             p.hand(-side).x=clamp(p.hand(-side).x,3,124);
         }
-        if (linked && (a.move==Move::Throw || a.move==Move::Catch) && distance(s.x-p.x)<=16)
+        bool lantern=s.scene==Scene::Solo && s.prop==Prop::Star && s.focus;
+        bool onCap=lantern && a.role==Role::Dali && s.y<9;
+        if (linked && onCap) {
+            p.blink=a.frame>=37 && a.frame<=41;
+            p.lips=a.frame<54 ? Gasp : Grin;
+            p.cap=int(p.blink);
+        }
+        if (linked && !onCap && (a.move==Move::Throw || a.move==Move::Catch) && distance(s.x-p.x)<=16)
             p.hand(s.x>p.x ? 1 : -1)={s.x,s.y+2};
         worker(b,a,p);
         if (s.scene==Scene::Nap && trio(a.role)) {
@@ -1004,7 +1011,17 @@ void render(const Snapshot &s, uint8_t *pixels) {
         table(b,s,poses); tools(b,s,poses); break;
     case Prop::Crate: crate(b,s,poses); break;
     case Prop::Egg: if (s.count) hatch(b,s,poses); break;
-    case Prop::Star: b.star(s.x,s.y); break;
+    case Prop::Star:
+        if (s.scene==Scene::Solo && s.focus) {
+            int x=s.x, y=s.y;
+            int lift=((s.tick/5)&1) ? 1:2;
+            b.box(x-1,y-1,3,4);
+            for (int d=-1;d<=1;d+=2) {
+                b.pixel(x+2*d,y-1);
+                b.line(x+3*d,y-lift,x+3*d,y-1);
+            }
+        } else b.star(s.x,s.y);
+        break;
     case Prop::Bubble: b.bubble(s.x,s.y,4); break;
     case Prop::Plane: plane(b,s.x,s.y,(s.flags & FlightLeft) ? -1 : 1); break;
     default: break;

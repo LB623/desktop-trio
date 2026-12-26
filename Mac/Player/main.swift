@@ -882,7 +882,7 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
            !Visits.haveRoom(a.participant.origin,b.participant.origin) { return false }
         return [kind.sender,kind.receiver].allSatisfy { id in
             guard let p=players.first(where:{$0.id==id}) else { return false }
-            if solo { return p.active && p.stage.acceptsVisits }
+            if solo || !Theatre.company.contains(id) { return p.active && p.stage.acceptsVisits }
             return prefs.object(forKey:p.activeKey) as? Bool != false && p.stage.acceptsVisits
         }
     }
@@ -893,7 +893,7 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc private func invite(_ item:NSMenuItem) {
         if item===retort || item===snatch { requestVisits([.plane],ending:item===snatch ? .intercept : .retort) }
-        else if item===relay { requestVisits(Visit.allCases) }
+        else if item===relay { requestVisits(available(.firefly) ? Visit.allCases:Visit.trio) }
         else if let kind=Visit(rawValue:item.tag) { requestVisits([kind]) }
     }
     private func requestVisits(_ list:[Visit],ending:PlaneEnding = .pocket) {
@@ -1206,8 +1206,17 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
         let resting=rest.stopped
         let freeToVisit = !resting && waiting==nil && grab==nil && afterSplit.isEmpty && !visits.engaged &&
             (solo || play.clock.job != .nap)
-        for (kind,entry) in zip(Visit.allCases,invitations) { entry.isEnabled=freeToVisit && available(kind) }
-        relay.isEnabled=invitations.allSatisfy(\.isEnabled)
+        for (kind,entry) in zip(Visit.allCases,invitations) {
+            entry.isEnabled=freeToVisit && available(kind)
+            if kind == .firefly {
+                if !players.contains(where:{$0.id==kind.sender && $0.active}) { entry.title="萤火接力 · 先叫小满上场" }
+                else if solo && !lead.active { entry.title="萤火接力 · 先叫大力上场" }
+                else if solo,let guest=players.first(where:{$0.id==kind.sender}),
+                        !Visits.haveRoom(guest.participant.origin,lead.participant.origin) { entry.title="萤火接力 · 把两人拉开些" }
+                else { entry.title=kind.title }
+            }
+        }
+        relay.isEnabled=freeToVisit && Visit.trio.allSatisfy(available)
         retort.isEnabled=freeToVisit && available(.plane)
         let inLine:Bool
         if solo,retort.isEnabled,let middle=players.first(where:{$0.id=="aliu" && $0.active}),

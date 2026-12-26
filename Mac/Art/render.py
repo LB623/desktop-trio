@@ -26,6 +26,7 @@ def render(from_113=False):
         jobs.append([('flight',)])
     ensemble = ('dali','night','aliu','laojiao')
     solo = ('xiaoman','star')
+    jobs.extend([('lantern',key)] for key in ('dali','night',*solo,'air'))
     for skin in (*ensemble,'props'):
         jobs.append([('hatch',skin)])
         if from_113:

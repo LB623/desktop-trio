@@ -169,8 +169,10 @@ private func single(_ cast:Cast,_ k:Visit,_ reverse:Bool,_ slow:Bool) throws {
 private func relay(_ cast:Cast) throws {
     let c=try Clock(cast,guest:true)
     let guest=c["xiaoman"]
-    check(!guest.acceptsVisits && guest.actor.skins.allSatisfy { $0.visits==nil },"guest cannot impersonate a sender")
-    let list=Visit.allCases
+    check(guest.acceptsVisits && guest.actor.skins.allSatisfy {
+        $0.visits==nil && $0.visitClip(.sender,for:.firefly) != nil
+    },"guest can only dispatch her own lantern")
+    let list=Visit.trio
     check(c.visits.request(list),"relay queue")
     let outsider=c["aliu"]
     outsider.perform()
@@ -242,7 +244,7 @@ private func drag(_ cast:Cast,_ k:Visit,_ sender:Bool,_ cut:Cut) throws {
 // Toggle on an odd half-tick just before the receiver enters, then switch
 // back before impact. There must be no one-tick gap in prop ownership.
 private func changeRate(_ cast:Cast) throws {
-    for k in Visit.allCases {
+    for k in Visit.trio {
         let c=try Clock(cast)
         c.start(k)
         let v=c.visits,b=c[k.receiver],path=v.route!
@@ -344,7 +346,7 @@ private func interrupt(_ cast:Cast) throws {
         check(c.deliveries==(sender ? [.star] : []),"changed direction during flight sender=\(sender)")
     }
     let c=try Clock(cast)
-    check(c.visits.request(Visit.allCases),"interrupted relay queue")
+    check(c.visits.request(Visit.trio),"interrupted relay queue")
     c.wait(140,"relay setup") { c.visits.air.showing }
     c["dali"].sleep()
     c.finish()
@@ -357,7 +359,7 @@ private func rest(_ cast:Cast) throws {
     for phase in 0...2 {
         let c=try Clock(cast)
         let v=c.visits
-        check(v.request(Visit.allCases),"queue before rest")
+        check(v.request(Visit.trio),"queue before rest")
         c.wait(180,"rest setup") { v.route != nil }
         let p=v.route!
         c.step([11,p.out.cue+3,p.out.cue+p.ticks+12][phase])
@@ -408,7 +410,7 @@ private func longSleep(_ cast:Cast) throws {
 }
 
 private func moveWithoutTurning(_ cast:Cast) throws {
-    for kind in Visit.allCases {
+    for kind in Visit.trio {
         for before in [true,false] {
             let c=try Clock(cast)
             c.start(kind)
@@ -447,7 +449,7 @@ private func moveWithoutTurning(_ cast:Cast) throws {
         try rest(cast)
         try longSleep(cast)
         try changeRate(cast)
-        for k in Visit.allCases {
+        for k in Visit.trio {
             for reverse in [true,false] {
                 for slow in [true,false] {
                     try autoreleasepool { try single(cast,k,reverse,slow) }
@@ -456,7 +458,7 @@ private func moveWithoutTurning(_ cast:Cast) throws {
             print("PASS",k.art,"both directions, normal, slower sender or receiver, shared clock, release and catch masks")
         }
         try relay(cast)
-        for k in Visit.allCases {
+        for k in Visit.trio {
             for sender in [false,true] {
                 for cut in Cut.allCases {
                     try autoreleasepool { try drag(cast,k,sender,cut) }

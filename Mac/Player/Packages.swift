@@ -84,6 +84,12 @@ struct Skin {
     let atlas: Atlas
     var toy: ToyBook? = nil
     var visits: VisitClips? = nil
+    var lantern=[VisitRole:VisitClips.Clip]()
+    func visitClip(_ role:VisitRole,for kind:Visit?)->VisitClips.Clip? {
+        if kind == .firefly { return lantern[role] }
+        if role == .retort || role == .reply { return visits?.reply }
+        return visits?.clip(role)
+    }
     var moments=[Moment:ToyBook]()
 }
 
@@ -176,6 +182,12 @@ struct Cast {
                     if FileManager.default.fileExists(atPath:pack.path) { skin.toy=try ToyBook(pack) }
                     let visits=resources.appendingPathComponent("Visits").appendingPathComponent(key)
                     if FileManager.default.fileExists(atPath:visits.path) { skin.visits=try VisitClips(visits) }
+                    let lamp=resources.appendingPathComponent("Lantern").appendingPathComponent(key)
+                    if FileManager.default.fileExists(atPath:lamp.path) {
+                        let sender=entry.characterID==Visit.firefly.sender
+                        skin.lantern[sender ? .sender:.receiver]=try VisitClips.Clip(lamp.appendingPathComponent(sender ? "send":"catch"))
+                        skin.lantern[sender ? .reply:.retort]=try VisitClips.Clip(lamp.appendingPathComponent("reply"))
+                    }
                     let moments=resources.appendingPathComponent("Moments").appendingPathComponent(key)
                     for key in Moment.allCases {
                         let folder=moments.appendingPathComponent(key.rawValue)

@@ -44,6 +44,7 @@ final class SoloToy:SKNode {
     private var solid=[(piece:Piece,mask:Frames.Mask)]()
     private var book:ToyBook?
     private(set) var role:VisitRole?
+    private(set) var visit:Visit?
     private(set) var moment:Moment?
     private var keyboard=Typist()
     private var reversing=false
@@ -56,12 +57,14 @@ final class SoloToy:SKNode {
     private(set) var boosted=false
     var sample:Int { Int(time+0.00001) }
     var playing:Bool { book != nil }
+    var hasLantern:Bool { visit == .firefly && layers["prop_lantern"]?.isHidden==false }
     var length:Int { book?.ordinary.count ?? 0 }
     var open:Bool { if role==nil,let book { return sample<=book.timing.branch };return false }
-    func begin(_ clip:ToyBook,role:VisitRole?=nil,at frame:Double=0,moment:Moment?=nil) {
+    func begin(_ clip:ToyBook,role:VisitRole?=nil,at frame:Double=0,moment:Moment?=nil,visit:Visit?=nil) {
         self.moment=moment
         keyboard=Typist()
         self.role=role
+        self.visit=visit
         reversing=false
         clearTools()
         book=clip
@@ -88,6 +91,15 @@ final class SoloToy:SKNode {
             var hand:Int?
             if p.name=="prop_mallet" { hand=0 }
             if p.name=="prop_firefly" && (52...176).contains(sample) { hand=2 }
+            if p.name=="prop_lantern" {
+                // The lamp can be on a helmet, in flight, or in either
+                // palm. Only a hand that was actually close takes it along.
+                func distance(_ i:Int)->CGFloat {
+                    hypot(centre.x-CGFloat(track.start[i]),204-centre.y-CGFloat(track.start[i+1]))
+                }
+                let nearest=distance(0)<distance(2) ? 0:2
+                if distance(nearest)<34 { hand=nearest }
+            }
             if p.name=="prop_star" && abs(centre.x-CGFloat(track.start[2]))<28 &&
                 abs(204-centre.y-CGFloat(track.start[3]))<40 { hand=2 }
             loose.append((tool,centre,hand))
@@ -98,6 +110,7 @@ final class SoloToy:SKNode {
         self.book=nil
         moment=nil
         role=nil
+        visit=nil
     }
     func settle(_ ticks:Double) {
         guard recovering || !loose.isEmpty else { return }
@@ -132,14 +145,16 @@ final class SoloToy:SKNode {
     // Before release, the solo and social introductions share the same poses.
     // Before impact the lookout can settle back without inventing a catch.
     func withdraw(_ skin:Skin) {
-        if role == .sender,let clip=skin.toy,sample<clip.ordinary.count {
+        if role == .sender,visit != .firefly,let clip=skin.toy,sample<clip.ordinary.count {
             book=clip
             role=nil
+            visit=nil
             draw()
         } else if role != nil { reversing=true }
     }
     func end() {
         role=nil
+        visit=nil
         moment=nil
         book=nil
         solid.removeAll()
@@ -147,7 +162,7 @@ final class SoloToy:SKNode {
     }
     func advance(_ ticks:Double,skin:Skin,echo:KeyEcho?=nil) {
         guard let b=book else { return }
-        let clip=moment.flatMap { skin.moments[$0] } ?? role.flatMap { skin.visits?.clip($0).book } ?? skin.toy
+        let clip=moment.flatMap { skin.moments[$0] } ?? role.flatMap { skin.visitClip($0,for:visit)?.book } ?? skin.toy
         if let next=clip,next.ordinary.count==b.ordinary.count { book=next }
         let old=sample
         if moment == .type,let echo {
@@ -155,8 +170,8 @@ final class SoloToy:SKNode {
         } else { time+=reversing ? -ticks : ticks }
         // Set down a cancelled throw from the common palm pose. Never
         // rewind the first catch and launch the paper back onto the hat.
-        if reversing,role == .retort,sample<=b.timing.branch,let original=skin.visits?.receive {
-            begin(original.book,role:.receiver,at:time)
+        if reversing,role == .retort,sample<=b.timing.branch,let original=skin.visitClip(.receiver,for:visit) {
+            begin(original.book,role:.receiver,at:time,visit:visit)
             return
         }
         if time<0 || sample>=b.ordinary.count { end() }
