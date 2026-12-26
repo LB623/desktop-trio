@@ -25,6 +25,10 @@ py=Art/.venv/bin/python
 "$py" -m pip install --disable-pip-version-check -r Art/requirements.txt
 if [[ $# == 0 ]]; then
     "$py" Art/render.py
+else
+    for skin in dali night aliu laojiao props; do
+        "$py" Art/hatch.py "$skin"
+    done
 fi
 "$py" Art/compact.py
 echo "Mac/Resources 已就绪"

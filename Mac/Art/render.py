@@ -21,7 +21,7 @@ def render():
     # and the reply must start on the exact catch pose.
     jobs = [[('dreams',)], [('flight',)]]
     for skin in ('dali','night','aliu','laojiao','props'):
-        jobs.extend([[('events',skin)], [('archive',skin)]])
+        jobs.extend([[('events',skin)], [('archive',skin)], [('hatch',skin)]])
         if skin == 'props':
             continue
         reply = 'retort' if skin in ('dali','night') else 'ambush'

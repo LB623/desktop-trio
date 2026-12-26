@@ -4,13 +4,13 @@ import Foundation
 // the errand. The arrival of a fourth player does not participate in these cues.
 struct RehearsalClock {
     enum Job:String {
-        case cards, errand, delivery, free, nap, interlude
+        case cards, errand, delivery, free, nap, interlude, hatch
         case hammer, fan, parcel, evict, cart, haul, stow
         var isLarge:Bool { self == .delivery || self == .evict || self == .cart || self == .haul || self == .stow }
     }
     static let durations=["hammer":234,"fan":288,"parcel":180,"evict":354,"cart":402,"haul":402,"stow":402]
     enum Beat: String {
-        case open,deal,caught,work,peek,resume,close,fold,nap,rise,interlude
+        case open,deal,caught,work,peek,resume,close,fold,nap,rise,interlude,hatch
         case errand,reach,raise,ride,lower,release,free,hammer,fan,parcel,evict,cart,haul,stow
         var landing:Int? {
             switch self {
@@ -54,7 +54,9 @@ struct RehearsalClock {
     private(set) var wakeAt=0
     private var stroke=0.0
     var pace=1.0
-    var performing:Bool { inTransit || beat == .interlude || Self.durations[beat.rawValue] != nil }
+    static let hatchLength=396, lastChoice=156
+    var choosing:Bool { beat == .hatch && frame<=Self.lastChoice }
+    var performing:Bool { inTransit || beat == .interlude || beat == .hatch || Self.durations[beat.rawValue] != nil }
     var accepting:Bool {
         (job == .cards && [.deal,.work,.caught,.peek,.resume].contains(beat)) || (job == .nap && beat == .nap)
     }
@@ -98,7 +100,7 @@ struct RehearsalClock {
         // Safe to separate immediately during a hand of cards. A rotating
         // board, a loose card or a load in the air must first settle.
         leaving=true
-        if [.deal,.work,.open,.peek,.errand,.nap,.interlude].contains(beat) ||
+        if [.deal,.work,.open,.peek,.errand,.nap,.interlude,.hatch].contains(beat) ||
             (beat == .caught && (frame<12 || frame>=48)) ||
             (beat == .resume && frame>=22) {
             job = .free
@@ -136,6 +138,7 @@ struct RehearsalClock {
         switch job {
         case .cards: cue(.open)
         case .interlude: cue(.interlude)
+        case .hatch: cue(.hatch)
         case .nap: cue(.nap)
         case .free: cue(.free)
         case .delivery: cue(.reach)
@@ -261,6 +264,11 @@ struct RehearsalClock {
             }
             if frame>=Self.durations[beat.rawValue]! {
                 if job.rawValue==beat.rawValue { job = .cards }
+                dispatch()
+            }
+        case .hatch:
+            if frame>=Self.hatchLength {
+                if job == .hatch { job = .cards }
                 dispatch()
             }
         case .free,.interlude: break

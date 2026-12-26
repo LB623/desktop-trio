@@ -195,6 +195,7 @@ struct Casting {
 // Keep receiving keystrokes independently of any gesture, even when the
 // worker is finishing a skit. All glyphs are invented, never the typed key.
 final class KeyEcho:SKNode {
+    static var glint:SKTexture { artwork[0] }
     private static let artwork:[SKTexture]=[
         ["...11...","..1221..","..1221..","11233211","12333321","11233211","..1221..","...11..."],
         ["..111...","..1231..",".1231...","123331..","111231..","..121...","..11....","..1....."],
@@ -329,6 +330,8 @@ final class DeskShow {
             if (cue == .typing && solos.contains(where:{$0.toy.moment == .type && $0.hearsKeys})) ||
                 (cue == .surprise && !surprises) {
                 result.cue=nil
+            } else if let table,cue == .surprise,table.canReact,rhythm.random(0...1)<0.25 {
+                table.ask(.hatch)
             } else if let table,cue == .typing,hammerAfter>0,now>=hammerAfter {
                 table.tempo(result.rate)
                 table.focus("dali")

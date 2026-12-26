@@ -217,14 +217,78 @@ import Metal
         print("PASS caught first, power over batch over typing, 179.9/180 s, wardrobe, suspend/resume, landing, three independent trials, parked trolley and safe exits")
     }
 
+    static func hatchChecks(_ url:URL,_ cast:Cast) throws {
+        let t=try Theatre(resources:url,cast:cast,caught:2,completed:3)
+        var tick=0
+        func step(_ count:Int) {
+            for _ in 0..<count {
+                tick+=1
+                t.update(Double(tick)/60)
+                check(t.clock.count==2 && t.events.completed==3,"unrelated progress changed")
+            }
+        }
+        let hats=[CGPoint(x:61,y:31),CGPoint(x:153,y:31),CGPoint(x:245,y:31)]
+        t.rest(detached:true)
+        t.update(0)
+        t.interactive=false
+        for (index,who) in Theatre.company.enumerated() {
+            t.ask(.hatch)
+            check(t.hatchParent==who && t.clock.frame==0,"automatic turn")
+            check(t.press(hats[(index+1)%hats.count])==nil && t.hatchParent==who,"pass-through changed parent")
+            step(396)
+            check(t.clock.beat == .open && t.clock.alarms==0,"handoff to open")
+            t.detach()
+            check(t.clock.beat == .free && t.hit(.zero)==nil && !t.feedback,"no stale touch \(index)")
+        }
+        t.interactive=true
+        for (index,who) in Theatre.company.enumerated() {
+            t.ask(.hatch)
+            var previous=0
+            for f in [0,37,98,150,156] {
+                step(f-previous); previous=f
+                let other=(index+1)%hats.count
+                check(t.clock.choosing && t.press(hats[other])==Theatre.company[other],"first tap \(f)")
+                check(t.press(hats[index])==who && t.hatchParent==who,"switch and commit \(f)")
+                check(t.press(.zero)==nil && t.hatchParent==who,"blank changes choice")
+            }
+            step(1)
+            check(!t.clock.choosing && t.press(hats[(index+1)%hats.count]) != nil && t.hatchParent==who,"late tap")
+            t.point=away
+            step(41)
+            check(t.clock.frame==198 && t.signals.contains("prop_egg"),"egg landing")
+            t.night.toggle()
+            step(66)
+            check(t.clock.frame==264 && t.signals.contains("prop_chick"),"chick or costume")
+            t.ask(.nap)
+            step(132)
+            check(t.clock.beat == .nap && t.clock.alarms==0 && t.signals.isEmpty,"nap during finale")
+            t.detach()
+        }
+        for frame in [1,37,98,156,198,243,281,313,334,395] {
+            t.ask(.hatch)
+            step(frame)
+            t.detach()
+            check(t.clock.beat == .free && !t.feedback && !t.signals.contains("prop_egg") &&
+                  !t.signals.contains("prop_chick"),"drag leaves a prop at \(frame)")
+        }
+        t.ask(.hatch)
+        step(282)
+        t.rest(detached:false)
+        check(t.clock.beat == .open && !t.feedback && t.events.completed==3 && t.clock.count==2,"stale rest")
+        print("PASS hatch rotation, pass-through, all hats at 0/37/98/150/156, last tap, blank, cutoff, landing, outfit, nap, 10 drags and rest")
+    }
+
     static func main() throws {
         let args=CommandLine.arguments
         let url=URL(fileURLWithPath:args[1])
         let cast=try Cast(resources:url)
         if args.count==2 { try scenarios(url,cast); try linkedScenarios(url,cast); return }
+        if args[2]=="hatchChecks" { try hatchChecks(url,cast); return }
         let mode=args[2], slow=mode.hasSuffix("half")
         let cards=mode.hasPrefix("cards"), errand=mode.hasPrefix("away"), interrupt=mode.hasPrefix("break")
         let scene=mode.replacingOccurrences(of:"half",with:"")
+        let hatch=scene.hasPrefix("hatch-")
+        let choice=String(scene.dropFirst(6))
         let linked=RehearsalClock.durations[scene] != nil || scene=="delivery" || scene=="gentle"
         let initial=["cart":2,"evict":1,"haul":3,"stow":4][scene] ?? 0
         let t=try Theatre(resources:url,cast:cast,completed:initial)
@@ -234,7 +298,7 @@ import Metal
         t.progress={history.append($0)}
         t.slow=slow
         let scale=slow ? 2 : 1
-        let length=(linked ? (RehearsalClock.durations[scene] ?? (scene=="gentle" ? 390 : 407))+145 : cards ? 1410 : errand ? 1020 : interrupt ? 1170 : 576)*scale
+        let length=(hatch ? 528 : linked ? (RehearsalClock.durations[scene] ?? (scene=="gentle" ? 390 : 407))+145 : cards ? 1410 : errand ? 1020 : interrupt ? 1170 : 576)*scale
         let dev=MTLCreateSystemDefaultDevice()!
         let renderer=SKRenderer(device:dev)
         renderer.scene=t
@@ -262,7 +326,14 @@ import Metal
                 let start=DispatchTime.now().uptimeNanoseconds
                 var pt=away
                 var hit=""
-                if linked {
+                if hatch {
+                    if frame==48*scale { t.ask(.hatch) }
+                    if frame==i*scale && t.clock.beat == .hatch && t.clock.frame==78 {
+                        let index=Theatre.company.firstIndex(of:choice)!
+                        hit=t.press(CGPoint(x:61+index*92,y:34)) ?? ""
+                        check(hit==choice,"tap \(choice) on actual helmet")
+                    }
+                } else if linked {
                     sim=1000+Double(i)/60
                     if frame==i*scale {
                         if i==0 { t.input(now:sim,keys:0,supply:.battery) }
@@ -320,6 +391,11 @@ import Metal
                 if c.beat == .errand && t.trace["dali"]==nil { absent+=1 }
                 if hit != "" { contact+=1; check(t.feedback,"missed first frame") }
                 if c.beat == .ride {count+=1}
+                if c.beat == .hatch {
+                    count+=1
+                    if c.frame>78 { check(t.hatchParent==choice,"choice lost") }
+                    check(!t.canReact && c.alarms==0 && c.count==0,"interrupted by another cue")
+                }
                 let names=Theatre.company.map{t.trace[$0] ?? "-"}.joined(separator:",")
                 let props=t.signals.sorted().joined(separator:"|")
                 let px=Theatre.company.map { id in
@@ -339,7 +415,9 @@ import Metal
             }
         }
         try log.write(toFile:args[3],atomically:true,encoding:.utf8)
-        if linked {
+        if hatch {
+            check(t.clock.beat == .deal && count==396*scale && contact==1 && saves.isEmpty,"hatch completion")
+        } else if linked {
             let cargo=["delivery","cart","evict","haul","stow"].contains(scene)
             check(history==(cargo ? [initial+1] : []),"cargo history \(history)")
             check(t.clock.beat == .deal && t.events.started==nil && t.events.allowedAt>1000,"finish \(scene) \(t.clock.beat)")

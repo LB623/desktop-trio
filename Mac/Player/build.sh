@@ -13,6 +13,9 @@ for file in Moments/{dali,night,aliu,laojiao}/{type,cinema,cell,heat,coffee}/{tr
     fi
 done
 
+for file in Hatch/{dali,night,aliu,laojiao,props}/{tracks.json,poses.bin,index.json}; do
+    test -s "$assets/$file" || { echo "缺少资源 $assets/$file" >&2; exit 1; }
+done
 mkdir -p "$contents/MacOS" "$contents/Resources"
 xcrun swiftc -parse-as-library -swift-version 5 -O -target "$(uname -m)-apple-macos13.0" \
     "$src"/*.swift -o "$contents/MacOS/VisitLive"
@@ -28,8 +31,8 @@ cat >"$contents/Info.plist" <<'PLIST'
     <key>CFBundleIdentifier</key><string>local.dixianasa.workmates</string>
     <key>CFBundleExecutable</key><string>VisitLive</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleVersion</key><string>14</string>
-    <key>CFBundleShortVersionString</key><string>1.14</string>
+    <key>CFBundleVersion</key><string>15</string>
+    <key>CFBundleShortVersionString</key><string>1.15</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>

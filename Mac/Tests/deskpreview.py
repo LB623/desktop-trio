@@ -5,7 +5,6 @@ import math,random,subprocess,sys
 
 root=Path(__file__).resolve().parents[1]
 out=Path(sys.argv[1]) if len(sys.argv)>1 else root/'Review/过程'/'上班离屏'
-work=Path((out/'验收.txt').read_text().splitlines()[0])
 takes=[
     ('typing',0,'你敲键盘，他们也跟着敲'),
     ('drag',0,'拎走大力，那俩接着玩'),
@@ -78,7 +77,7 @@ for x in range(0,W,80):
     d.line((x,264,x,274),'#1d2039',2)
     for u in [x-5,x+6]:d.rectangle((u,268,u+1,269),'#87728c')
 skies=[sky(True),sky(False)]
-def background(i,n,caption):
+def rooftop(i,n):
     t=i*250+n
     im=skies[int(i>=3)].copy()
     im.paste(clouds,((t%750)//26-14,0),clouds)
@@ -97,23 +96,28 @@ def background(i,n,caption):
                 d.line((x,y-h,x,y+h),'#ffefc3')
                 d.line((x-1,y,x+1,y),'#ffefc3')
     im.paste(roof,(0,0),roof)
-    im=im.resize((W*2,H*2),Image.Resampling.NEAREST)
+    return im.resize((W*2,H*2),Image.Resampling.NEAREST)
+
+def background(i,n,caption):
+    im=rooftop(i,n)
     d=ImageDraw.Draw(im)
     d.text((640,126),caption,anchor='mm',font=font,fill='#fff0cb' if i>=3 else '#1f3053',stroke_width=0)
     return im.tobytes()
 
-args=['ffmpeg','-v','error','-n','-f','rawvideo','-pix_fmt','rgb24','-video_size','1280x552','-r','60','-i','-']
-graph=''
-for idx,(take,start,caption) in enumerate(takes,1):
-    args+=['-threads','2','-i',str(work/(take+'.mkv'))]
-    graph+=f'[{idx}:v]trim=start_frame={start}:end_frame={start+250},settb=1/60,setpts=N[v{idx}];'
-graph+=''.join(f'[v{i}]' for i in range(1,7))+'concat=n=6:v=1:a=0,settb=1/60,setpts=N[fg];'
-graph+='[0:v][fg]overlay=shortest=1:alpha=premultiplied:format=rgb,format=yuv420p'
-target=out/'偷看你上班.mp4'
-args+=['-filter_complex_threads','2','-filter_complex',graph,'-an','-c:v','libx264','-threads','3','-crf','13','-preset','fast','-movflags','+faststart',str(target)]
-with subprocess.Popen(args,stdin=subprocess.PIPE) as p:
-    for i,(_,_,caption) in enumerate(takes):
-        for n in range(250):p.stdin.write(background(i,n,caption))
-    p.stdin.close()
-    assert p.wait()==0
-subprocess.run(['ffprobe','-v','error','-show_entries','stream=width,height,r_frame_rate,nb_frames,duration','-of','csv',str(target)],check=True)
+if __name__=='__main__':
+    work=Path((out/'验收.txt').read_text().splitlines()[0])
+    args=['ffmpeg','-v','error','-n','-f','rawvideo','-pix_fmt','rgb24','-video_size','1280x552','-r','60','-i','-']
+    graph=''
+    for idx,(take,start,caption) in enumerate(takes,1):
+        args+=['-threads','2','-i',str(work/(take+'.mkv'))]
+        graph+=f'[{idx}:v]trim=start_frame={start}:end_frame={start+250},settb=1/60,setpts=N[v{idx}];'
+    graph+=''.join(f'[v{i}]' for i in range(1,7))+'concat=n=6:v=1:a=0,settb=1/60,setpts=N[fg];'
+    graph+='[0:v][fg]overlay=shortest=1:alpha=premultiplied:format=rgb,format=yuv420p'
+    target=out/'偷看你上班.mp4'
+    args+=['-filter_complex_threads','2','-filter_complex',graph,'-an','-c:v','libx264','-threads','3','-crf','13','-preset','fast','-movflags','+faststart',str(target)]
+    with subprocess.Popen(args,stdin=subprocess.PIPE) as p:
+        for i,(_,_,caption) in enumerate(takes):
+            for n in range(250):p.stdin.write(background(i,n,caption))
+        p.stdin.close()
+        assert p.wait()==0
+    subprocess.run(['ffprobe','-v','error','-show_entries','stream=width,height,r_frame_rate,nb_frames,duration','-of','csv',str(target)],check=True)

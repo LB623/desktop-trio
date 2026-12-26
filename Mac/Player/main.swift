@@ -593,6 +593,7 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var rest=WorkBreak()
     private var returning=[Player]()
     private let snooze=NSMenuItem()
+    private let hatch=NSMenuItem()
     private let courier=Courier()
     private var visits:Visits!
     private let airWindow=AirWindow()
@@ -658,6 +659,8 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
         replay.title="点播小剧场"
         replay.submenu=scenes
         menu.addItem(replay)
+        add(hatch,"今天谁带娃 · 蛋弹起时点人",#selector(job(_:)),scenes)
+        scenes.addItem(.separator())
         for cue in Prompt.allCases {
             let item=NSMenuItem()
             item.tag=cue.rawValue
@@ -1110,7 +1113,8 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         let target:RehearsalClock.Job
-        if sender===delivery { target=play.events.nextTrial }
+        if sender===hatch { target = .hatch }
+        else if sender===delivery { target=play.events.nextTrial }
         else if sender===hammer { target = .hammer }
         else if sender===fan { target = .fan }
         else if sender===parcel { target = .parcel }
@@ -1161,10 +1165,15 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
         replay.isEnabled = !resting && waiting==nil && grab==nil &&
             (!solo || sleepers.contains { !$0.stage.playbackPaused || allAsleep })
         for item in replay.submenu?.items ?? [] {
-            guard let cue=Prompt(rawValue:item.tag) else {continue}
+            guard item.action == #selector(rehearse(_:)),let cue=Prompt(rawValue:item.tag) else {continue}
             item.isEnabled=canRehearse(cue,wake:allAsleep)
             item.title=cue.title+(item.isEnabled ? "" : " · 先把人拉开些")
         }
+        let gathered = !solo || Theatre.company.allSatisfy { id in sleepers.contains { $0.id==id } }
+        hatch.isEnabled=replay.isEnabled && !play.clock.performing && !visits.engaged && gathered
+        if !gathered { hatch.title="今天谁带娃 · 先叫齐三人" }
+        else if !play.interactive { hatch.title="今天谁带娃 · 自动选人" }
+        else { hatch.title=play.clock.choosing ? "蛋落谁家？点一个工友" : "今天谁带娃 · 蛋弹起时点人" }
         choose.title=inputs.inaccessible ? "文件夹不可用，重新选择…" :
             (inputs.folder == nil ? "选择来货文件夹…" : "更换来货文件夹…")
         forget.isHidden=inputs.folder==nil && !inputs.inaccessible

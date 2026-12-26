@@ -9,7 +9,7 @@ struct Piece: Decodable {
 private struct Tracks {
     let bank:Frames
     let clips:[String:[[Piece]]]
-    init(_ dir:URL, _ who:String, linked:Bool=false) throws {
+    init(_ dir:URL, _ who:String, linked:Bool=false, hatch:Bool=false) throws {
         let path=dir.appendingPathComponent(who)
         bank=try Frames(path)
         clips=try JSONDecoder().decode([String:[[Piece]]].self,from:Data(contentsOf:path.appendingPathComponent("tracks.json")))
@@ -20,6 +20,9 @@ private struct Tracks {
         if linked {
             lengths=RehearsalClock.durations
             if who=="props" { lengths["park"]=1 }
+        }
+        if hatch {
+            lengths=Dictionary(uniqueKeysWithValues:Theatre.company.map { ($0,RehearsalClock.hatchLength) })
         }
         let available=bank.order.indices
         for (name,n) in lengths {
@@ -53,6 +56,9 @@ final class Theatre: SKScene {
     private var program=[String:Act]()
     private let seats=["dali":61,"aliu":153,"laojiao":245]
     private var spacing=92
+    private(set) var hatchParent=company[0]
+    private var nextParent=0
+    private var choiceAt:Int?
     private var returnHop:Int?
     private var echoOwner="dali"
     private(set) var automaticNap=false
@@ -86,6 +92,7 @@ final class Theatre: SKScene {
         books["night"]=try Tracks(dir,"night")
         for who in Self.company+["night","props"] {
             books[who+"-linked"]=try Tracks(resources.appendingPathComponent("Events"),who,linked:true)
+            books[who+"-hatch"]=try Tracks(resources.appendingPathComponent("Hatch"),who,hatch:true)
         }
         events=DesktopEvents(completed:completed)
         let heights=try JSONDecoder().decode([Int].self,from:Data(contentsOf:dir.appendingPathComponent("aliu/height.json")))
@@ -149,9 +156,10 @@ final class Theatre: SKScene {
     private func play(_ who:String,_ animation:String,_ i:Int,tableOnly:Bool=false,fade:CGFloat=1) {
         let id=who=="dali" && night ? "night" : who
         let linked=RehearsalClock.durations[animation] != nil || animation=="park"
-        let book=art[linked ? id+"-linked" : id]!
-        let items=book.clips[animation]![i]
-        if animation != "park" { trace[who]="\(animation):\(i)" }
+        let hatch=animation=="hatch"
+        let book=art[hatch ? id+"-hatch" : linked ? id+"-linked" : id]!
+        let items=book.clips[hatch ? hatchParent : animation]![i]
+        if animation != "park" { trace[who]=(hatch ? "hatch-"+hatchParent : animation)+":\(i)" }
         for p in items {
             let table=p.name=="prop_legs" || p.name=="prop_board"
             if tableOnly && !table { continue }
@@ -379,6 +387,25 @@ final class Theatre: SKScene {
         }
     }
 
+    // A pair of glints marks the last helmet selected. Both disappear
+    // before the egg settles and neither is part of pointer hit testing.
+    private func drawChoice(_ frame:Int) {
+        guard let at=choiceAt,let x=seats[hatchParent],frame<177 else { return }
+        let age=frame-at
+        let fade=min(1,Double(177-frame)/14,Double(age+2)/5)
+        for side in [-1,1] {
+            let wave=sin(Double(age)*0.17+Double(side))
+            let radius=8+Int((wave+3*max(0,1-Double(age)/10)).rounded())
+            let node=sprite("picked-\(side)")
+            node.texture=KeyEcho.glint
+            node.size=CGSize(width:2*radius,height:2*radius)
+            node.position=CGPoint(x:2*x+side*79-radius,y:163+Int((6*wave).rounded())+radius)
+            node.zPosition=32
+            node.alpha=fade
+            node.isHidden=false
+        }
+    }
+
     private func drawPose() {
         for sprite in sprites.values { sprite.isHidden=true }
         stack.removeAll(keepingCapacity:true)
@@ -390,6 +417,9 @@ final class Theatre: SKScene {
         }
         switch clock.beat {
         case .interlude: drawProgram(f)
+        case .hatch:
+            for who in Self.company+["props"] { play(who,"hatch",f) }
+            drawChoice(f)
         case .nap,.rise: sleepPose(f)
         case .errand: independent(f)
         case .reach,.raise,.ride,.lower,.release: deliver(f)
@@ -442,6 +472,7 @@ final class Theatre: SKScene {
         guard let id=hit(p) else { return nil }
         glints[id]=(p,0)
         point=p
+        if clock.choosing { hatchParent=id; choiceAt=clock.frame }
         if clock.beat == .interlude { players[id]?.boost() }
         if clock.beat == .nap && clock.job == .nap { clock.ask(.cards) }
         clock.sense(p)
@@ -504,6 +535,10 @@ final class Theatre: SKScene {
     }
 
     func ask(_ job:RehearsalClock.Job) {
+        if job == .hatch && clock.job != .hatch {
+            choiceAt=nil
+            hatchParent=Self.company[nextParent]
+        }
         if job == .nap || job == .free { echoes.clear();automaticNap=false }
         if clock.beat != .interlude && job != .interlude && !program.isEmpty { clearProgram() }
         if !clock.performing && (events.preview ?? events.started) != job {
@@ -542,6 +577,9 @@ final class Theatre: SKScene {
             }
         }
         if was != clock.beat {
+            if was == .hatch,let index=Self.company.firstIndex(of:hatchParent) {
+                nextParent=(index+1)%Self.company.count
+            }
             fromErrand=was == .errand && clock.tableFace=="deal" && clock.beat == .open
             fromCart=[.cart,.haul,.stow].contains(was) && clock.beat == .open
         }
