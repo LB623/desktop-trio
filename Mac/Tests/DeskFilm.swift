@@ -32,6 +32,7 @@ import Metal
                   skinID:(name=="heat" || name=="drag") && i==0 ? "night":"classic",
                   facingLeft:i==2,choose:{$0.upperBound})
         }
+        if name=="drag" { for s in stages { s.sparks.enabled=true } }
         let device=MTLCreateSystemDefaultDevice()!,queue=device.makeCommandQueue()!
         let surfaces=play.map{[Surface($0,device)]} ?? stages.map{Surface($0,device)}
         var origins=[CGPoint(x:63,y:14),CGPoint(x:279,y:14),CGPoint(x:495,y:14)]

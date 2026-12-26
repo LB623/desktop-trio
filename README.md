@@ -2,9 +2,9 @@
 
 大力、阿溜和老焦住在你的 Mac 桌面底下。你敲键盘，他们掏出小键盘跟打。老焦扔出的纸飞机落在大力头上，他会扔回去。至于能不能飞回老焦手里，还得看阿溜。第四位工友小满带着一只萤火虫，随时可以叫她上场。
 
-[下载 Mac 版](https://github.com/LB623/desktop-trio/releases/latest) · [看 25 秒演示](docs/preview.mp4) · [从源码构建](#从源码构建) · [授权范围](#授权范围)
+[下载 Mac 版](https://github.com/LB623/desktop-trio/releases/latest) · [看 60 秒演示](https://github.com/LB623/desktop-trio/releases/latest/download/desktop-trio-preview.mp4) · [接一块小屏](#接一块小屏) · [从源码构建](#从源码构建) · [授权范围](#授权范围)
 
-[![三位像素工友在屋顶跟着你敲键盘](docs/cover.png)](docs/preview.mp4)
+[![大力、阿溜、老焦和小满一起站在像素屋顶上](docs/cover.png)](https://github.com/LB623/desktop-trio/releases/latest/download/desktop-trio-preview.mp4)
 
 ## 第一次见面
 
@@ -28,7 +28,9 @@
 
 可选的「口袋工地」把同一场戏同步到 ESP32 和 128×32 的单色液晶屏。桌面上大力走开，小屏上的另外两个人会继续忙。还可以接一个轻触按钮，点播「今天谁带娃」，再按一下换顶帽子。
 
-目前针对原版 ESP32 和 KEYES ST7567A 模块做了离线联调，实物待验。第一次先只接主板，[核对芯片与容量](ESP32/固件说明.md#只接主板检查型号和容量)，断电并确认[屏幕型号和电平](ESP32/固件说明.md#接线前核对电平)后再接屏。Mac 菜单选「口袋工地 · ESP32」，手动选择端口。串口只传角色状态和小屏上的坐标，数据范围见[串口协议](ESP32/PROTOCOL.md)。
+目前针对原版 ESP32 和 KEYES ST7567A 模块做了离线联调，实物待验。第一次在 Mac 上运行 `python3.11 ESP32/tools/probe.py --find`，再只接主板。它会列出插入后新增的 USB 串口候选，不打开串口，也无法判断板型。
+
+按[首次接板说明](ESP32/固件说明.md#第一次接)核对芯片和容量。断电并确认[屏幕型号和电平](ESP32/固件说明.md#接线前核对电平)后再接屏。刷好本项目固件，在 Mac 菜单「口袋工地 · ESP32」里手动选择端口。串口传输角色、道具、按键和同步数据，具体范围见[串口协议](ESP32/PROTOCOL.md)。
 
 如果接了外部按键，刷好固件后重新上电，看到 `USB` 就按住 1.2 秒。还没连接 Mac 应用时，小屏会自己演一遍「小满的彩蛋」。接入时，Mac 的当前画面会接手。各人的夜班装在小屏上以帽灯标记。
 
@@ -42,10 +44,10 @@
 
 ## 从源码构建
 
-需要 Apple Silicon Mac、Python 3.11 和带有 macOS 14.2 或更新 SDK 的 Xcode 或 Command Line Tools。第一次构建建议预留 8 GB 空间。Git 只存源文件和演示，角色动画在本机生成，无需下载旧发行包。
+需要 Apple Silicon Mac、Python 3.11 和带有 macOS 14.2 或更新 SDK 的 Xcode 或 Command Line Tools。第一次构建建议预留 8 GB 空间。下方命令只取最新版本，省去历史演示视频。角色动画在本机生成，无需下载旧发行包。要看完整提交历史，可去掉 `--depth 1`。
 
 ```sh
-git clone https://github.com/LB623/desktop-trio.git
+git clone --depth 1 https://github.com/LB623/desktop-trio.git
 cd desktop-trio
 bash Mac/fetch-resources.sh
 bash Mac/Player/build.sh
@@ -63,6 +65,7 @@ bash Mac/Player/build.sh
 - [Mac/Tests](Mac/Tests) 包含离屏测试。构建完成后，运行 `bash Mac/Tests/banks.sh` 逐像素核对原图集与应用内的图集。`bash Mac/Tests/signals.sh` 和 `bash Mac/Tests/deskcheck.sh` 分别检查模拟输入和角色反馈。`bash Mac/Tests/crew.sh --check` 检查名单、换装、暂停和离场。去掉 `--check` 可生成找人的演示，改用 `--outfits` 可生成四位工友的《换班时间》。测试结果在 `Mac/Review/过程/`。影片测试需 FFmpeg，可先执行 `source Mac/Art/.venv/bin/activate` 使用绘图环境中的 Python 依赖。
 - `bash Mac/Tests/lantern.sh` 同时检查双人接力和虚拟小屏。加 `--check` 可只测状态和中断，跳过影片。
 - `bash Mac/Tests/sparks.sh` 对照开启和关闭特效时的画面、点击区域与小屏数据，生成《帽檐星光》。加 `--check` 可只测帽子轮廓、触发时机和中断。
+- `bash Mac/Tests/tour.sh` 从当前应用的离屏画面和模拟小屏生成 60 秒演示。它会重播十段互动和相关的半速测试，请另留空间存放原片。
 - `bash ESP32/Tests/probe-film.sh` 用虚拟串口连接联调工具和固件入口，生成从开机到自动清屏的演示。加上 `--standalone` 可用模拟按键重现《小满的彩蛋》、Mac 中途接入和断连清屏。结果在 `ESP32/Review/过程/`。
 - `bash Mac/Tests/launch.sh` 测量从加载角色到离屏首帧的时间，再演练 30 秒换衣和拖拽。传入另一份兼容的 `Player` 源码目录可交替比较两个版本，每版 6 次，逐帧核对图像和触点。两版共用当前素材，如旧版需要原来的图集，用第二个参数指定旧版 `.app` 的路径。该测试不会打开应用窗口。
 
