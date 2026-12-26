@@ -25,8 +25,8 @@ struct CrewMember {
         let person=stage.actor
         key=person.actorID
         name=person.name
-        let group=Theatre.company.contains(person.characterID) ? table:nil
-        if let group,person.characterID=="dali" { skin=group.night ? "night":"classic" }
+        let group=table?.hasSeat(person)==true ? table:nil
+        if let group { skin=group.outfit(person.characterID).skinID }
         else { skin=stage.skin.skinID }
         individual=active && !stopped && group==nil
         onDuty=individual || (group != nil && !stopped)
@@ -66,6 +66,44 @@ struct CrewMember {
     static func portrait(_ skin:Skin)->CGImage? {
         guard let first=skin.atlas.clip.clips["tapBody"]?.first else { return nil }
         return skin.atlas.frames[first].cgImage().cropping(to:CGRect(x:30,y:0,width:156,height:132))
+    }
+}
+
+// When the trio shares the table, change the visible seat and its off-stage
+// counterpart together. Only Stage persists the choice to the actor's key.
+struct Workwear {
+    let stage:Stage
+    let group:Theatre?
+    private var id:String { stage.actor.characterID }
+
+    init?(_ stage:Stage,active:Bool,table:Theatre?) {
+        let person=stage.actor
+        let group=table?.hasSeat(person)==true ? table:nil
+        guard active || group != nil,person.skin("night") != nil,person.skin("classic") != nil,
+              group?.canWear(person.characterID,"night") != false,
+              group?.canWear(person.characterID,"classic") != false else { return nil }
+        self.stage=stage
+        self.group=group
+    }
+
+    var atNight:Bool {
+        let current=group?.outfit(id) ?? stage.waiting ?? stage.skin
+        return current.skinID=="night"
+    }
+    var next:Skin { stage.actor.skin(atNight ? "classic":"night")! }
+    func change(to skinID:String) {
+        guard group?.wear(id,skinID) != false else { return }
+        stage.wear(skinID)
+    }
+    static func nextShift(_ people:[Workwear])->String {
+        people.allSatisfy(\.atNight) ? "classic":"night"
+    }
+    static func restore(_ stages:[Stage],at table:Theatre) {
+        for stage in stages where table.hasSeat(stage.actor) {
+            if !table.wear(stage.actor.characterID,stage.skin.skinID) {
+                table.wear(stage.actor.characterID,stage.actor.standard.skinID)
+            }
+        }
     }
 }
 

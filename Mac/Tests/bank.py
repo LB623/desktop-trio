@@ -12,23 +12,23 @@ import numpy as np
 def classic(folder):
     """Resolve only the fixed costume layout. Headers carry no path data."""
     folder=folder.absolute()
-    if folder.parts[-4:] in (('Characters','dali','Skins','night'),
-                            ('Characters','xiaoman','Skins','night')):
+    roles={'night':'dali','star':'xiaoman','indigo':'aliu','ember':'laojiao'}
+    if folder.parts[-4:] in [('Characters',name,'Skins','night') for name in roles.values()]:
         return folder.with_name('classic')
-    if folder.name=='night' and folder.parent.name in ('Events','Hatch','Show'):
-        return folder.with_name('dali')
+    if folder.name in ('night','indigo','ember') and folder.parent.name in ('Events','Hatch','Show'):
+        return folder.with_name(roles[folder.name])
     base=folder.parent if folder.name=='Pickup' else folder
     if base.parent.name=='Toys':
         role=base
     elif base.parent.parent.name=='Moments' and base.name in ('type','cinema','heat','cell','coffee'):
         role=base.parent
-    elif base.parent.parent.name=='Lantern' and base.name in ('catch' if base.parent.name=='night' else 'send','reply'):
+    elif base.parent.parent.name=='Lantern' and base.parent.name in ('night','star') and base.name in ('catch' if base.parent.name=='night' else 'send','reply'):
         role=base.parent
-    elif base.parent.parent.name=='Visits' and base.name in ('send','catch','reply') and base.parent.name=='night':
+    elif base.parent.parent.name=='Visits' and base.name in ('send','catch','reply') and base.parent.name in ('night','indigo','ember'):
         role=base.parent
     else:
         raise ValueError(f'Unexpected paired bank: {folder}')
-    owner={'night':'dali','star':'xiaoman'}[role.name]
+    owner=roles[role.name]
     return role.with_name(owner)/folder.relative_to(role)
 
 

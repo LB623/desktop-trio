@@ -20,20 +20,22 @@ PAGE = 1024 * 1024
 
 def partners(root):
     # Only these outfits share a rig. No resource file carries a path.
-    for classic,night in [('dali','night'),('xiaoman','star')]:
+    for classic,night in [('dali','night'),('xiaoman','star'),('aliu','indigo'),('laojiao','ember')]:
         skins = root/'Characters'/classic/'Skins'
         yield skins/'classic',skins/'night'
         for suffix in ('','Pickup'):
             yield root/'Toys'/classic/suffix,root/'Toys'/night/suffix
             for name in ('type','cinema','heat','cell','coffee'):
                 yield root/'Moments'/classic/name/suffix,root/'Moments'/night/name/suffix
-            for name in ('send' if classic=='xiaoman' else 'catch','reply'):
-                yield root/'Lantern'/classic/name/suffix,root/'Lantern'/night/name/suffix
-    for group in ('Events','Show','Hatch'):
-        yield root/group/'dali',root/group/'night'
-    for name in ('send','catch','reply'):
-        for suffix in ('','Pickup'):
-            yield root/'Visits'/'dali'/name/suffix,root/'Visits'/'night'/name/suffix
+            if classic in ('dali','xiaoman'):
+                for name in ('send' if classic=='xiaoman' else 'catch','reply'):
+                    yield root/'Lantern'/classic/name/suffix,root/'Lantern'/night/name/suffix
+            if classic!='xiaoman':
+                for name in ('send','catch','reply'):
+                    yield root/'Visits'/classic/name/suffix,root/'Visits'/night/name/suffix
+        if classic!='xiaoman':
+            for group in ('Events','Show','Hatch'):
+                yield root/group/classic,root/group/night
 
 
 def compatible(a,b):

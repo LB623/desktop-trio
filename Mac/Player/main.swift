@@ -586,13 +586,13 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var solo=false
     private struct Badge {
         let player:Player
-        let entry,locate,only,toggle,settings:NSMenuItem
+        let entry,locate,only,toggle,settings,costume:NSMenuItem
         let portraits:[String:NSImage]
     }
     private var attendees=[Badge]()
     private let crew=NSMenuItem(),everyone=NSMenuItem(),stageSettings=NSMenuItem()
     private let free=NSMenuItem(), cards=NSMenuItem(), errand=NSMenuItem(), delivery=NSMenuItem()
-    private let watch=NSMenuItem(), yawn=NSMenuItem(), costume=NSMenuItem()
+    private let watch=NSMenuItem(), yawn=NSMenuItem(), shift=NSMenuItem()
     private let half=NSMenuItem(), hint=NSMenuItem(), interaction=NSMenuItem()
     private let prefs=UserDefaults.standard
     private let inputs=MacInputs()
@@ -742,9 +742,6 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
         stageSettings.title="小剧场设置"
         stageSettings.submenu=house
         menu.addItem(stageSettings)
-        add(costume,"大力换装",#selector(outfit),house)
-        add(half,"小剧场半速",#selector(rate),house)
-        add(interaction,"小剧场鼠标互动",#selector(enable),house)
         let plan=CrewPlan(cast.actors,independent:prefs.bool(forKey:CrewPlan.preference)) { actor in
             let keys=Preferences(actorID:actor.actorID,characterID:actor.characterID)
             return prefs.object(forKey:keys.active) as? Bool
@@ -795,11 +792,19 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
                     portraits[skin.skinID]=NSImage(cgImage:face,size:NSSize(width:26,height:22))
                 }
             }
+            let costume=NSMenuItem()
+            if Theatre.company.contains(actor.characterID),actor.skin("night") != nil {
+                add(costume,actor.name+"换装",#selector(outfit(_:)),house)
+                costume.representedObject=actor.actorID
+            }
             attendees.append(Badge(player:player,entry:entry,locate:locate,only:only,toggle:toggle,
-                                   settings:settings,portraits:portraits))
+                                   settings:settings,costume:costume,portraits:portraits))
             if plan.returning.contains(actor.actorID) { returning.append(player) }
         }
+        add(half,"小剧场半速",#selector(rate),house)
+        add(interaction,"小剧场鼠标互动",#selector(enable),house)
         roster.addItem(.separator())
+        add(shift,"当班工友换装",#selector(outfit(_:)),roster)
         add(everyone,"全员上场 · 各自活动",#selector(selectCrew(_:)),roster)
         menu.addItem(.separator())
         menu.addItem(hint)
@@ -837,7 +842,7 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
         container.addSubview(stage)
         container.addSubview(surface)
         panel.contentView=container
-        play.night=lead.stage.skin.skinID=="night"
+        Workwear.restore(players.map(\.stage),at:play)
         panel.setFrameOrigin(center)
         solo=plan.solo
         if solo { play.rest(detached:true) }
@@ -1148,7 +1153,7 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
             for p in actors { p.leave() }
             waiting=nil
             solo=false
-            play.night=lead.stage.skin.skinID=="night"
+            Workwear.restore(players.map(\.stage),at:play)
             play.resetTime()
             performJob(job)
             stage.isPaused=false
@@ -1192,9 +1197,20 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func rate() { play.slow.toggle() }
     @objc private func enable() { play.interactive.toggle(); track() }
     @objc private func cue(_ item:NSMenuItem) { play.gesture(item===yawn ? "aliu" : "laojiao") }
-    @objc private func outfit() {
-        play.night.toggle()
-        lead.stage.wear(play.night ? "night" : "classic")
+    private func workwear(_ player:Player)->Workwear? {
+        Workwear(player.stage,active:player.active,table:solo ? nil:play)
+    }
+
+    @objc private func outfit(_ item:NSMenuItem) {
+        guard !rest.stopped else { return }
+        if item===shift {
+            let people=players.compactMap(workwear)
+            let look=Workwear.nextShift(people)
+            for person in people { person.change(to:look) }
+        } else if let player=member(item),let person=workwear(player) {
+            person.change(to:person.next.skinID)
+        }
+        track()
     }
 
     func menuNeedsUpdate(_ menu:NSMenu) {
@@ -1258,13 +1274,14 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
         let title=preview.flatMap { titles[$0] } ?? titles[play.events.nextTrial]!
         delivery.title="试送一箱 · "+title
         delivery.state=preview?.isLarge == true ? .on : .off
-        for item in [cards,free,errand,half,interaction,watch,yawn,costume] { item.isEnabled = !resting }
+        for item in [cards,free,errand,half,interaction,watch,yawn] { item.isEnabled = !resting }
         sample.isEnabled = !resting && !play.clock.performing && grab==nil
         delivery.isEnabled=sample.isEnabled
         yawn.isHidden=play.clock.beat != .errand
         watch.isHidden=yawn.isHidden
-        costume.isHidden=solo
-        costume.title=play.night ? "大力换回黄帽工装" : "大力换上薄荷夜班装"
+        let people=players.compactMap(workwear)
+        shift.isHidden=people.isEmpty
+        shift.title=Workwear.nextShift(people)=="night" ? "当班工友换上夜班装":"当班工友换回日班装"
         half.isHidden=solo
         interaction.isHidden=solo
         interaction.state=play.interactive ? .on : .off
@@ -1279,6 +1296,13 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
             if info.onDuty { present+=1 }
             row.entry.title=info.title
             row.entry.image=row.portraits[info.skin]
+            if let person=workwear(p),person.group != nil {
+                let next=person.next
+                row.costume.title=info.name+(person.atNight ? "换回":"换上")+next.title
+                row.costume.image=row.portraits[next.skinID]
+                row.costume.isHidden=false
+                row.costume.isEnabled = !resting
+            } else { row.costume.isHidden=true }
             row.entry.state=info.onDuty ? .on:.off
             row.locate.title=info.locateTitle
             row.locate.isHidden = !info.onDuty

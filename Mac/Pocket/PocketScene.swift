@@ -109,7 +109,7 @@ struct PocketScene {
         let c=table.clock
         a.x=x
         a.left=id=="laojiao"
-        a.night=id=="dali" && table.night
+        a.night=table.outfit(id).skinID=="night"
         a.frame=c.pose(for:id)
         if c.beat == .errand {
             if id=="dali" {

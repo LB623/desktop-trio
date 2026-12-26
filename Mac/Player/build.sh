@@ -32,6 +32,12 @@ for file in Hatch/{dali,night,aliu,laojiao,props}/{tracks.json,poses.bin,index.j
     {Toys/{xiaoman,star},Moments/{xiaoman,star}/{type,cinema,cell,heat,coffee}}/{tracks.json,timing.json,poses.bin,index.json,Pickup/tracks.json,Pickup/poses.bin,Pickup/index.json}; do
     ready "$assets/$file" || { echo "缺少资源 $assets/$file" >&2; exit 1; }
 done
+for file in Characters/{aliu,laojiao}/Skins/night/{scene.json,anchors.json,hit.bin,index.json,poses.bin} \
+    {Events,Show,Hatch}/{indigo,ember}/{tracks.json,poses.bin,index.json} \
+    {Toys/{indigo,ember},Moments/{indigo,ember}/{type,cinema,cell,heat,coffee},Visits/{indigo,ember}/{send,catch,reply}}/{tracks.json,poses.bin,index.json,Pickup/tracks.json,Pickup/poses.bin,Pickup/index.json} \
+    Visits/{indigo,ember}/{send,catch,reply}/socket.json; do
+    ready "$assets/$file" || { echo "缺少资源 $assets/$file" >&2; exit 1; }
+done
 for person in "$assets"/Characters/*; do
     header="$person/Skins/classic/pages.json"
     if [[ -s "$header" && "$(plutil -extract version raw -o - "$header")" == 4 && ! -s "$person/neighbors.bin" ]]; then
@@ -59,8 +65,8 @@ cat >"$contents/Info.plist" <<'PLIST'
     <key>CFBundleExecutable</key><string>VisitLive</string>
     <key>CFBundleIconFile</key><string>AppIcon.icns</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleVersion</key><string>23</string>
-    <key>CFBundleShortVersionString</key><string>1.23</string>
+    <key>CFBundleVersion</key><string>24</string>
+    <key>CFBundleShortVersionString</key><string>1.24</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>

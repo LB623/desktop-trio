@@ -65,7 +65,8 @@ private final class Surface {
         let mode=args[2]
         let half=mode.hasSuffix("half"),factor=half ? 2 : 1
         let take=half ? String(mode.dropLast(4)) : mode
-        let name=take=="locate" ? "intercept":take
+        let night=take.hasPrefix("night-")
+        let name=night ? String(take.dropFirst(6)) : take=="locate" ? "intercept":take
         let cast=try Cast(resources:res)
         let v=try Visits(resources:res)
         let device=MTLCreateSystemDefaultDevice()!,queue=device.makeCommandQueue()!
@@ -89,7 +90,7 @@ private final class Surface {
         if name=="mirror" { origins[0].y=28;origins[2].y=18 }
         if name=="far" { origins[1].x=52;origins[0].x=214;origins[2].x=510 }
         let stages=ids.enumerated().map { i,id in
-            Stage(actor:cast.actors.first{$0.characterID==id}!,props:cast.props,skinID:reverse && i==0 ? "night":"classic",
+            Stage(actor:cast.actors.first{$0.characterID==id}!,props:cast.props,skinID:night || reverse && i==0 ? "night":"classic",
                   facingLeft:i==2,choose:{$0.upperBound})
         }
         let surfaces=stages.map { Surface($0,device) }+[Surface(v.air,device)]
@@ -110,6 +111,13 @@ private final class Surface {
                 let t0=DispatchTime.now().uptimeNanoseconds
                 var events=[String]()
                 if f%factor==0 {
+                    if night,[44,66,107,123,248,262].contains(n) {
+                        let i=n<100 ? 2:n<200 ? 0:1
+                        let s=stages[i],sample=s.toy.sample,pose=s.state.index
+                        require(s.wear(s.skin.skinID=="night" ? "classic":"night"),"outfit")
+                        require(s.toy.sample==sample && s.state.index==pose,"outfit reset")
+                        events.append("wear-"+ids[i])
+                    }
                     if take=="locate",let i=[28:2,157:0,302:1][n] {
                         for s in stages { s.dismissLocator() }
                         stages[i].locate()

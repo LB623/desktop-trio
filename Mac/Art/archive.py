@@ -38,21 +38,18 @@ class Bank:
         dump(self.folder/'index.json',self.blocks)
         print(self.folder.name,len(self.blocks),'unique sprites',flush=True)
 
-def show(who):
+def show(skin):
     import identities
-    ident='dali' if who in ['props','night'] else who
-    identities.install(ident)
-    import ink,night
-    if who=='night': night.night_shift()
+    who,_=identities.install_art(skin)
     import cards,carry
-    folder=res/'Show'/who
+    folder=res/'Show'/skin
     bank=Bank(folder)
     tracks={}
     def track(name,src,count):
         frames=tracks[name]=[]
         for i in range(count):
             items=[]
-            for key,(im,left,top,z) in src.layers(ident if who!='props' else who,name,i).items():
+            for key,(im,left,top,z) in src.layers(who,name,i).items():
                 rect=im.getbbox()
                 if not rect:continue
                 x=round(left*2)+rect[0]
@@ -67,7 +64,7 @@ def show(who):
         for name,count in dict(yawn=121,tea=45,wait=72,ride=169).items():
             track(name,carry,count)
         dump(folder/'height.json',[int(carry.rise(i)) for i in range(169)])
-    if who in ('laojiao','dali','night'): track('brace',carry,169)
+    if who in ('laojiao','dali'): track('brace',carry,169)
     if who=='laojiao': track('watch',carry,115)
     bank.close()
     dump(folder/'tracks.json',tracks)

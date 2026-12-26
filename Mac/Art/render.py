@@ -24,12 +24,13 @@ def render(from_113=False):
     jobs = [[('dreams',)]]
     if not from_113:
         jobs.append([('flight',)])
-    ensemble = ('dali','night','aliu','laojiao')
+    legacy = ('dali','night','aliu','laojiao')
+    ensemble = (*legacy,'indigo','ember')
     solo = ('xiaoman','star')
     jobs.extend([('lantern',key)] for key in ('dali','night',*solo,'air'))
     for skin in (*ensemble,'props'):
         jobs.append([('hatch',skin)])
-        if from_113:
+        if from_113 and skin in (*legacy,'props'):
             continue
         jobs.extend([[('events',skin)], [('archive',skin)]])
         if skin == 'props':
@@ -39,7 +40,7 @@ def render(from_113=False):
     for skin in solo:
         jobs.append([('toys',skin)])
     for skin in (*ensemble,*solo):
-        if from_113 and skin in ensemble:
+        if from_113 and skin in legacy:
             continue
         jobs.extend([[('workers',skin)], [('handoff',skin)]])
         jobs.extend([('moments',key,skin)] for key in ('type','cinema','heat','cell','coffee'))

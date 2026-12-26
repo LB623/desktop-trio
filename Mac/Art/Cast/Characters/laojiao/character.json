@@ -1,1 +1,8 @@
-{"characterID":"laojiao","name":"老焦","abilities":["carry"],"defaultSkinID":"classic","skins":[{"skinID":"classic","title":"红帽反光背心","rig":"worker"}]}
+{
+  "characterID":"laojiao","name":"老焦","abilities":["carry"],
+  "defaultSkinID":"classic",
+  "skins":[
+    {"skinID":"classic","title":"红帽反光背心","rig":"worker"},
+    {"skinID":"night","title":"炉火红背心","rig":"worker","art":"ember"}
+  ]
+}

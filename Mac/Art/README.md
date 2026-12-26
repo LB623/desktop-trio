@@ -21,7 +21,9 @@ bash Player/build.sh
 bash Tests/banks.sh
 ```
 
-可把 `coffee` 换成 `type`、`cinema`、`heat` 或 `cell`。图集可选 `dali`、`night`（大力夜班装）、`aliu`、`laojiao`、`xiaoman`（小满花扣工装）或 `star`（小满星灯夜班）。
+可把 `coffee` 换成 `type`、`cinema`、`heat` 或 `cell`。常服图集用 `dali`、`aliu`、`laojiao`、`xiaoman`，对应的夜班图集依次是 `night`（大力薄荷夜班）、`indigo`（阿溜月牙蓝工装）、`ember`（老焦炉火红背心）和 `star`（小满星灯夜班）。存档中的夜班装都用 `skinID=night`。
+
+[shifts.py](shifts.py) 在绘制阿溜和老焦的衣、裤和帽子时切换画笔。月牙与炉火徽跟着帽子转身、下压和弹起。调整这两套造型后，重绘对应的角色库，在 `Mac/` 目录执行 `Art/.venv/bin/python Tests/check_shifts.py`，对照日夜动作的轮廓、锚点、道具和手部。构建应用后执行 `bash Tests/crew.sh --outfits` 可回放换装。
 
 ## 只调整小满的萤火检修员
 

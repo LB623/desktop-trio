@@ -9,13 +9,13 @@ struct Piece: Decodable {
 private struct Tracks {
     let bank:Frames
     let clips:[String:[[Piece]]]
-    init(_ dir:URL, _ who:String, linked:Bool=false, hatch:Bool=false) throws {
-        let path=dir.appendingPathComponent(who)
+    init(_ dir:URL, _ key:String, role who:String, linked:Bool=false, hatch:Bool=false) throws {
+        let path=dir.appendingPathComponent(key)
         bank=try Frames(path)
         clips=try JSONDecoder().decode([String:[[Piece]]].self,from:Data(contentsOf:path.appendingPathComponent("tracks.json")))
         var lengths=["open":32,"deal":180,"caught":156,"work":120,"peek":44,"resume":48,"close":32]
         if who=="aliu" { lengths.merge(["yawn":121,"tea":45,"wait":72,"ride":169]) { _,n in n } }
-        if ["dali","laojiao","night"].contains(who) { lengths["brace"]=169 }
+        if ["dali","laojiao"].contains(who) { lengths["brace"]=169 }
         if who=="laojiao" { lengths["watch"]=115 }
         if linked {
             lengths=RehearsalClock.durations
@@ -78,7 +78,12 @@ final class Theatre: SKScene {
     var changed: (Int)->Void = { _ in }
     var finished: ()->Void = {}
     var point=CGPoint(x:-500,y:-500)
-    var night=false
+    private var looks=[String:Skin]()
+    // The original Dali control remains independent of the other seats.
+    var night:Bool {
+        get { outfit("dali").skinID=="night" }
+        set { wear("dali",newValue ? "night":"classic") }
+    }
     var slow=false
     var interactive=true
     var trace=[String:String]()
@@ -89,17 +94,26 @@ final class Theatre: SKScene {
         let dir=resources.appendingPathComponent("Show")
         var castList=[String:ActorPackage]()
         var books=[String:Tracks]()
+        func load(_ key:String,role:String) throws {
+            let table=try Tracks(dir,key,role:role)
+            let linked=try Tracks(resources.appendingPathComponent("Events"),key,role:role,linked:true)
+            let hatch=try Tracks(resources.appendingPathComponent("Hatch"),key,role:role,hatch:true)
+            books[key]=table
+            books[key+"-linked"]=linked
+            books[key+"-hatch"]=hatch
+        }
         for who in Self.company {
             guard let actor=cast.actors.first(where:{$0.characterID==who}) else { throw CocoaError(.fileReadCorruptFile) }
             castList[who]=actor
-            books[who]=try Tracks(dir,who)
+            try load(actor.standard.art,role:who)
+            for look in actor.skins.dropFirst() where look.rig==actor.standard.rig &&
+                    look.atlas.anchors==actor.standard.atlas.anchors {
+                // Install all three books together or keep the standard outfit.
+                do { try load(look.art,role:who) }
+                catch { fputs("忽略缺少小剧场动作的外观 \(look.title)\n",stderr) }
+            }
         }
-        books["props"]=try Tracks(dir,"props")
-        books["night"]=try Tracks(dir,"night")
-        for who in Self.company+["night","props"] {
-            books[who+"-linked"]=try Tracks(resources.appendingPathComponent("Events"),who,linked:true)
-            books[who+"-hatch"]=try Tracks(resources.appendingPathComponent("Hatch"),who,hatch:true)
-        }
+        try load("props",role:"props")
         events=DesktopEvents(completed:completed)
         let heights=try JSONDecoder().decode([Int].self,from:Data(contentsOf:dir.appendingPathComponent("aliu/height.json")))
         guard heights.count==169, heights.allSatisfy({(0...28).contains($0)}),
@@ -161,7 +175,7 @@ final class Theatre: SKScene {
     }
 
     private func play(_ who:String,_ animation:String,_ i:Int,tableOnly:Bool=false,fade:CGFloat=1) {
-        let id=who=="dali" && night ? "night" : who
+        let id=who=="props" ? who : outfit(who).art
         let linked=RehearsalClock.durations[animation] != nil || animation=="park"
         let hatch=animation=="hatch"
         let book=art[hatch ? id+"-hatch" : linked ? id+"-linked" : id]!
@@ -194,8 +208,7 @@ final class Theatre: SKScene {
     // both modes. The transform mirrors the path, not just an isolated cel.
     private func actor(_ who:String,_ motion:Motion,_ step:Int,offset:Int,left:Bool=false,
                        depth:CGFloat=11,alpha:CGFloat=1) {
-        let pack=skins[who]!
-        let atlas=(who=="dali" && night ? pack.skin("night") ?? pack.standard : pack.standard).atlas
+        let atlas=outfit(who).atlas
         let r=atlas.clip.clips[motion.rawValue]!
         let frame=r[0]+max(0,min(r[1]-1,step))
         let x=offset+(left ? -1 : 1)*Int(atlas.clip.x[frame])
@@ -314,9 +327,25 @@ final class Theatre: SKScene {
         return dreams.first { $0.hit(p) }
     }
 
-    private func skin(_ id:String)->Skin {
-        let pack=skins[id]!
-        return id=="dali" && night ? pack.skin("night") ?? pack.standard : pack.standard
+    func hasSeat(_ person:ActorPackage)->Bool {
+        skins[person.characterID]?.actorID==person.actorID
+    }
+    func outfit(_ id:String)->Skin {
+        looks[id] ?? skins[id]!.standard
+    }
+
+    func canWear(_ id:String,_ skinID:String)->Bool {
+        guard let look=skins[id]?.skin(skinID) else { return false }
+        return art[look.art] != nil
+    }
+
+    @discardableResult func wear(_ id:String,_ skinID:String)->Bool {
+        guard canWear(id,skinID),let next=skins[id]?.skin(skinID) else { return false }
+        guard next.skinID != outfit(id).skinID else { return true }
+        looks[id]=next
+        if let node=players[id],node.playing { node.advance(0,skin:next) }
+        drawPose()
+        return true
     }
     func focus(_ id:String) {
         echoOwner=id
@@ -326,7 +355,7 @@ final class Theatre: SKScene {
     }
     var canReact:Bool { clock.job == .cards && !clock.performing && clock.beat != .rise }
     @discardableResult func react(_ acts:[String:Act])->Bool {
-        guard canReact,!acts.isEmpty,acts.allSatisfy({ players[$0.key] != nil && skin($0.key).moments[$0.value.key] != nil }) else {return false}
+        guard canReact,!acts.isEmpty,acts.allSatisfy({ players[$0.key] != nil && outfit($0.key).moments[$0.value.key] != nil }) else {return false}
         program=acts
         // Use the existing transparent wing. Only spread the closer seats
         // when a fan opens or the two inward-facing actors both reach out.
@@ -353,12 +382,12 @@ final class Theatre: SKScene {
         if f<duration { return }
         for (id,act) in program {
             guard let node=players[id] else { continue }
-            let outfit=skin(id)
-            if f==duration,let book=outfit.moments[act.key] {
+            let look=outfit(id)
+            if f==duration,let book=look.moments[act.key] {
                 node.begin(book,moment:act.key)
                 if act.twist { node.boost() }
             } else {
-                node.advance(1,skin:outfit,echo:clock.job == .interlude ? echoes : nil)
+                node.advance(1,skin:look,echo:clock.job == .interlude ? echoes : nil)
             }
         }
         if !players.values.contains(where:{$0.playing}) {

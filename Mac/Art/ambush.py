@@ -339,9 +339,9 @@ def layers(who,i,s,b,hold=False):
     return out
 
 
-def pack(who):
-    identities.install(who)
-    folder=res/'Visits'/who/'reply'
+def pack(skin):
+    who,_=identities.install_art(skin)
+    folder=res/'Visits'/skin/'reply'
     bank=Bank(folder)
     poses=Bank(folder/'Pickup')
     pickup_frames=pickup.clips(cards.home)['pickup']

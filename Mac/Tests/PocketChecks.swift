@@ -48,6 +48,29 @@ func checkProjection(_ res:URL,_ cast:Cast,_ out:URL) throws {
     inspect(projector.snapshot(table:nil,solos:solos))
     let guest=[solos.last!]
     let table=try Theatre(resources:res,cast:cast,caught:2)
+    var clothes=Data()
+    for mask in 0..<(1<<solos.count) {
+        for (i,s) in solos.enumerated() {
+            s.wear(mask & (1<<i)==0 ? "classic":"night")
+        }
+        Workwear.restore(solos,at:table)
+        for group in [nil,table] {
+            let pose=projector.snapshot(table:group,solos:solos)
+            let code=UInt32(mask*2+(group==nil ? 1:2))
+            let wire=Pocket.packet(pose,challenge:701,session:23,sequence:code,tick:code)
+            require(pose.actors.count==solos.count && wire.count==67+20*solos.count,"outfit wire size")
+            for (i,a) in pose.actors.enumerated() {
+                let k=2+2*(30+10*i+2)
+                let flags=UInt8(String(decoding:wire[k...k+1],as:UTF8.self),radix:16)!
+                let person=Int(a.id)-1
+                require(a.night==(mask & (1<<person) != 0) && a.night==(flags&2==2),"outfit bit")
+            }
+            clothes.append(contentsOf:wire)
+        }
+    }
+    try clothes.write(to:out.appendingPathComponent("outfits.txt"))
+    for stage in solos { stage.wear("classic") }
+    Workwear.restore(solos,at:table)
     let near=CGPoint(x:153,y:33),far=CGPoint(x:-500,y:-500)
     var reversed=false,close=false,interlude=false,absent=0
     var time=2.0

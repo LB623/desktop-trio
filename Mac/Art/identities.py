@@ -5,7 +5,7 @@ paths are used throughout the turn, with an explicit front and profile pose.
 """
 import night
 import ink as p
-import turn, pickup, thumb
+import turn, pickup, thumb, character
 from performance import mix, ease
 
 # Keep the contact geometry of the worker's helmet, sleeves, boots and hands.
@@ -34,6 +34,8 @@ _PAINT = {
     }
 }
 _original = p.rgba, turn._tint, p.face, turn._head, p.body, turn._body
+_limbs = p.arm, p.leg, turn._arm, turn._leg
+_gestures = character.draw_ready, character.draw_nap
 _helmet, _cap = p.helmet, turn._cap
 _pickup, _grin_overlay = pickup.draw, thumb._grin
 LID = .60
@@ -254,13 +256,23 @@ def _jacket(aliu,x,y,roll,yaw,offset=0):
 
 def install_art(key):
     """Resolve the short animation-bank key to one character and costume."""
-    who,skin={'night':('dali','night'),'star':('xiaoman','night')}.get(key,(key,'classic'))
+    if key=='props':
+        install('dali')
+        return key,'classic'
+    night_art={'night':'dali','star':'xiaoman','indigo':'aliu','ember':'laojiao'}
+    who,skin=(night_art[key],'night') if key in night_art else (key,'classic')
     if who=='xiaoman':
+        # Her module captures the original brushes on its first import.
+        install('dali')
         import xiaoman
         xiaoman.install(skin)
     else:
         install(who)
-        if skin=='night':night.night_shift()
+        if key=='night':
+            night.night_shift()
+        elif skin=='night':
+            import shifts
+            shifts.install(who)
     return who,skin
 
 
@@ -268,6 +280,8 @@ def install(characterID):
     """Choose one drawing set for the next render, restoring Dali on request."""
     rgba,tint=_original[:2]
     p.helmet,turn._cap=_helmet,_cap
+    p.arm,p.leg,turn._arm,turn._leg=_limbs
+    character.draw_ready,character.draw_nap=_gestures
     if characterID=='dali':
         p.rgba,turn._tint,p.face,turn._head,p.body,turn._body=_original
         pickup.draw,thumb._grin=_pickup,_grin_overlay

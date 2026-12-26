@@ -371,9 +371,7 @@ def _hands(b):
 
 
 def pack(skin):
-    who='dali' if skin=='night' else skin
-    identities.install(who)
-    if skin=='night':identities.night.night_shift()
+    who,_=identities.install_art(skin)
     folder=res/'Visits'/skin/'catch'
     bank=Bank(folder)
     poses=Bank(folder/'Pickup')

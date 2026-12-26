@@ -3,7 +3,60 @@ import Foundation
 // Compare every texel (including invisible RGB) and every packed hit bit
 // through the shipping decoder. No window or event source is needed.
 @main private enum BankChecks {
+    // Work on tiny scratch fixtures only. A good day tile must not mask a
+    // regenerated or broken page when a night costume is opened afterwards.
+    static func checkCache(_ root:URL) throws {
+        let fm=FileManager.default
+        for version in ["v3","v4"] {
+            func sample(_ name:String) throws ->URL {
+                let dir=root.appendingPathComponent(version+"-"+name)
+                try fm.copyItem(at:root.appendingPathComponent(version),to:dir)
+                let start=try Frames(dir.appendingPathComponent("Toys/dali"))
+                precondition(start.pixels(0)==Data([0,1,2,15]) && !start.hit(0,0,0))
+                return dir
+            }
+            func replace(_ file:URL,_ data:Data) throws {
+                try fm.moveItem(at:file,to:file.appendingPathExtension("old"))
+                try data.write(to:file,options:.withoutOverwriting)
+            }
+            let valid=try sample("normal")
+            let dark=try Frames(valid.appendingPathComponent("Toys/night"))
+            precondition(dark.pixels(0)==Data([3,4,5,16]) && dark.hit(0,0,0))
+            for mode in ["page","offset","length","missing","table"] {
+                if mode=="table" && version=="v3" { continue }
+                let dir=try sample(mode)
+                let night=dir.appendingPathComponent("Toys/night")
+                let page=dir.appendingPathComponent("Toys/dali/poses.bin")
+                switch mode {
+                case "missing":
+                    try fm.moveItem(at:page,to:page.appendingPathExtension("old"))
+                case "page","table":
+                    let file=mode=="page" ? page:dir.appendingPathComponent("Characters/dali/neighbors.bin")
+                    try replace(file,Data(repeating:255,count:Data(contentsOf:file).count))
+                default:
+                    let file=night.appendingPathComponent("pages.json")
+                    var header=try JSONSerialization.jsonObject(with:Data(contentsOf:file)) as! [String:Any]
+                    var pages=header["pages"] as! [[Int]]
+                    pages[0][mode=="offset" ? 0:1]=1
+                    header["pages"]=pages
+                    try replace(file,JSONSerialization.data(withJSONObject:header))
+                }
+                if mode=="table" || mode=="missing" {
+                    precondition((try? Frames(night))==nil,"stale \(version) \(mode)")
+                } else {
+                    let bad=try Frames(night)
+                    precondition(bad.pixels(0)==nil && !bad.hit(0,0,0),"stale \(version) \(mode)")
+                }
+            }
+        }
+        print("PASS v3/v4 paired colours, regenerated pages and tables, offset, length and missing bank")
+    }
+
     static func main() throws {
+        if CommandLine.arguments[1]=="--cache" {
+            try checkCache(URL(fileURLWithPath:CommandLine.arguments[2]))
+            return
+        }
         let original=URL(fileURLWithPath:CommandLine.arguments[1],isDirectory:true)
         let release=URL(fileURLWithPath:CommandLine.arguments[2],isDirectory:true)
         let fm=FileManager.default

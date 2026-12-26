@@ -80,7 +80,7 @@ final class Atlas {
 }
 
 struct Skin {
-    let skinID, title, rig: String
+    let skinID, title, rig, art: String
     let atlas: Atlas
     var toy: ToyBook? = nil
     var visits: VisitClips? = nil
@@ -192,7 +192,7 @@ struct Cast {
                     }
                     let key=look.art ?? entry.characterID
                     let pack=resources.appendingPathComponent("Toys").appendingPathComponent(key)
-                    var skin=Skin(skinID:look.skinID,title:look.title,rig:look.rig,atlas:atlas)
+                    var skin=Skin(skinID:look.skinID,title:look.title,rig:look.rig,art:key,atlas:atlas)
                     if FileManager.default.fileExists(atPath:pack.path) { skin.toy=try ToyBook(pack,copies) }
                     let visits=resources.appendingPathComponent("Visits").appendingPathComponent(key)
                     if FileManager.default.fileExists(atPath:visits.path) { skin.visits=try VisitClips(visits,copies) }

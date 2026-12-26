@@ -68,38 +68,47 @@ final class Frames {
     private static func classic(_ path:URL) throws ->URL {
         let folder=path.standardizedFileURL
         let parent=folder.deletingLastPathComponent()
-        if folder.lastPathComponent=="night" {
-            if parent.lastPathComponent=="Skins",
-               ["dali","xiaoman"].contains(parent.deletingLastPathComponent().lastPathComponent),
-               parent.deletingLastPathComponent().deletingLastPathComponent().lastPathComponent=="Characters" {
-                return parent.appendingPathComponent("classic")
-            }
-            if ["Show","Events","Hatch"].contains(parent.lastPathComponent) {
-                return parent.appendingPathComponent("dali")
-            }
+        let roles=["night":"dali","star":"xiaoman","indigo":"aliu","ember":"laojiao"]
+        if folder.lastPathComponent=="night",parent.lastPathComponent=="Skins",
+           roles.values.contains(parent.deletingLastPathComponent().lastPathComponent),
+           parent.deletingLastPathComponent().deletingLastPathComponent().lastPathComponent=="Characters" {
+            return parent.appendingPathComponent("classic")
+        }
+        if let key=roles[folder.lastPathComponent],key != "xiaoman",
+           ["Show","Events","Hatch"].contains(parent.lastPathComponent) {
+            return parent.appendingPathComponent(key)
         }
         let pickup=folder.lastPathComponent=="Pickup"
         let base=pickup ? parent:folder
         let owner=base.deletingLastPathComponent()
         let root=owner.deletingLastPathComponent()
-        func role(_ name:String)->String? { ["night":"dali","star":"xiaoman"][name] }
         let url:URL
-        if owner.lastPathComponent=="Toys",let key=role(base.lastPathComponent) {
+        if owner.lastPathComponent=="Toys",let key=roles[base.lastPathComponent] {
             url=owner.appendingPathComponent(key)
-        } else if let key=role(owner.lastPathComponent),
+        } else if let key=roles[owner.lastPathComponent],
             (root.lastPathComponent=="Moments" && ["type","cinema","heat","cell","coffee"].contains(base.lastPathComponent)) ||
-            (root.lastPathComponent=="Lantern" && [key=="dali" ? "catch":"send","reply"].contains(base.lastPathComponent)) ||
-            (root.lastPathComponent=="Visits" && key=="dali" && ["send","catch","reply"].contains(base.lastPathComponent)) {
+            (root.lastPathComponent=="Lantern" && ["dali","xiaoman"].contains(key) &&
+             [key=="dali" ? "catch":"send","reply"].contains(base.lastPathComponent)) ||
+            (root.lastPathComponent=="Visits" && key != "xiaoman" && ["send","catch","reply"].contains(base.lastPathComponent)) {
             url=root.appendingPathComponent(key).appendingPathComponent(base.lastPathComponent)
         } else { throw CocoaError(.fileReadCorruptFile) }
         return pickup ? url.appendingPathComponent("Pickup"):url
     }
 
+    // Artists may regenerate a bank at the same path between previews. Never
+    // hand a new mapping the old codes or palette, even at the same length.
+    private static func identity(_ file:URL)->String? {
+        var info=stat()
+        guard stat(file.path,&info)==0 else { return nil }
+        let m=info.st_mtimespec,c=info.st_ctimespec
+        return "\(info.st_dev):\(info.st_ino):\(info.st_gen):\(info.st_size):\(m.tv_sec).\(m.tv_nsec):\(c.tv_sec).\(c.tv_nsec)"
+    }
+
     // v4 shares a small, immutable prediction table across a character's
     // banks. Its location follows the resolved classic bank, never a JSON path.
     private final class Neighbors {
-        private static let cache:NSCache<NSURL,Neighbors> = {
-            let cache=NSCache<NSURL,Neighbors>()
+        private static let cache:NSCache<NSString,Neighbors> = {
+            let cache=NSCache<NSString,Neighbors>()
             cache.totalCostLimit=12*1024*1024
             return cache
         }()
@@ -123,12 +132,13 @@ final class Frames {
             let url=root.appendingPathComponent("Characters").appendingPathComponent(role.lastPathComponent)
                 .appendingPathComponent("neighbors.bin").standardizedFileURL
             let book:Neighbors
-            if let saved=cache.object(forKey:url as NSURL) {
+            let key=Frames.identity(url)
+            if let key,let saved=cache.object(forKey:key as NSString) {
                 book=saved
             } else {
                 let data=try Data(contentsOf:url)
                 book=try Neighbors(data)
-                cache.setObject(book,forKey:url as NSURL,cost:data.count)
+                if let key { cache.setObject(book,forKey:key as NSString,cost:data.count) }
             }
             guard book.lanes==(paired ? 2:1) else { throw CocoaError(.fileReadCorruptFile) }
             return book
@@ -222,7 +232,9 @@ final class Frames {
             ? try decoder.decode(Sheet.self,from:Data(contentsOf:header)):nil
         lane=sheet?.lane ?? 0
         let source=lane==1 ? try Self.classic(folder):folder
-        bytes=try Data(contentsOf:source.appendingPathComponent("poses.bin"),options:.alwaysMapped)
+        let file=source.appendingPathComponent("poses.bin")
+        let key=sheet?.lane == nil ? nil:Self.identity(file)
+        bytes=try Data(contentsOf:file,options:.alwaysMapped)
         let length=bytes.count
         guard length>0 else { throw CocoaError(.fileReadCorruptFile) }
         let sheets:[[Int]]
@@ -261,7 +273,11 @@ final class Frames {
             return b[1]>0 && b[1]<=length && b[0]<=length-b[1]-(count == nil ? (n+7)/8 : 0)
         }) else { throw CocoaError(.fileReadCorruptFile) }
         pages=sheets
-        pageKeys=sheets.map { _ in NSObject() }
+        // Both outfits read exactly the same compressed pages. Reuse the
+        // expanded codes, but keep the coloured pixels and masks private.
+        if let key {
+            pageKeys=sheets.map { "\(key):\($0[0]):\($0[1]):\($0[2])" as NSString }
+        } else { pageKeys=sheets.map { _ in NSObject() } }
         sequential=folder.lastPathComponent != "Pickup"
         index=blocks
         if let count {

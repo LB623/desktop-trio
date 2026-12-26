@@ -5,7 +5,7 @@ from functools import lru_cache
 from math import cos, degrees, pi, radians, sin
 import sys
 
-import cards, forge, identities, night, pickup, receive, turn
+import cards, forge, identities, pickup, receive, turn
 import ink as p
 from archive import Bank, dump, res
 from performance import curve, ease, mix, sat
@@ -560,11 +560,8 @@ def turn_aliu():
 
 
 def pack(skin):
-    id = 'dali' if skin=='night' else skin
-    identities.install('dali' if skin=='props' else id)
-    if skin=='night':
-        night.night_shift()
-    if skin=='aliu':
+    id,_=identities.install_art(skin)
+    if id=='aliu':
         turn_aliu()
     folder = res/'Hatch'/skin
     bank = Bank(folder)

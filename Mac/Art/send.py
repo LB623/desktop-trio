@@ -191,9 +191,7 @@ def recover(who,i,bank,last,origin,targets):
     return dict(start=hands(origin[1]),steps=steps)
 
 def pack(skin,output=res/'Visits'):
-    who='dali' if skin=='night' else skin
-    identities.install(who)
-    if skin=='night':identities.night.night_shift()
+    who,_=identities.install_art(skin)
     art,cue,length=CLIPS[who]
     folder=output/skin/'send'
     bank=Bank(folder)
