@@ -32,6 +32,18 @@ def classic(folder):
     return role.with_name(owner)/folder.relative_to(role)
 
 
+def shared_bank(source):
+    base=source.parent if source.name=='Pickup' else source
+    section,role,action=base.parts[-3:]
+    if section=='Visits' and role in ('dali','aliu','laojiao') and action=='send':
+        bank=base.parents[2]/'Toys'/role
+    elif section in ('Visits','Lantern') and role=='dali' and action=='reply':
+        bank=base.with_name('catch')
+    else:
+        raise ValueError(f'Unexpected shared bank: {source}')
+    return bank/source.relative_to(base)
+
+
 def table_path(folder):
     base=folder.parent if folder.name=='Pickup' else folder
     if base.parent.name=='Skins' and base.parents[2].name=='Characters':
@@ -45,8 +57,8 @@ def table_path(folder):
     return (role.parent.parent/'Characters'/role.name/'neighbors.bin').absolute()
 
 
-@lru_cache(4)
 def table(path):
+    # The same output path can contain a new book after an incremental build.
     data=path.read_bytes()
     magic,lanes,count,rows=struct.unpack_from('<4sIII',data)
     assert magic==b'NBR4' and lanes in (1,2) and 0<count<=24352 and rows==min(count,8192)
@@ -112,7 +124,7 @@ def reader(folder):
     import brotli
     sheet=json.loads(header.read_bytes())
     version=sheet['version']
-    assert (version,len(sheet['palette'])) in ((1,255),(2,2294),(3,8414),(4,0))
+    assert (version,len(sheet['palette'])) in ((1,255),(2,2294),(3,8414),(4,0),(5,0))
     assert all(0<=value<32768 for value in sheet['palette'])
     palette=np.array(sheet['palette']+[0],dtype='<u2')
     assert version!=3 or 'lane' in sheet
@@ -121,14 +133,26 @@ def reader(folder):
     assert lane in (0,1)
     source=classic(folder) if lane else folder
     buf=(source/'poses.bin').read_bytes()
-    if version==4:
+    if version>=4:
         colors,matrix=table(table_path(source))
         assert colors.shape[1]==(2 if 'lane' in sheet else 1)
+    assert ('shared' in sheet)==(version==5)
+    shared=sheet.get('shared',0)
+    if version==5:
+        assert 'lane' in sheet and type(shared) is int and 0<shared<len(sheet['pages'])
+        bank=shared_bank(source)
+        header=json.loads((bank/'pages.json').read_bytes())
+        assert header['version']==4 and header['lane']==0 and 'shared' not in header
+        # A borrowed prefix must be an ordered subset of real source pages.
+        available=iter(header['pages'])
+        assert all(p in available for p in sheet['pages'][:shared])
+        other=(bank/'poses.bin').read_bytes()
 
     @lru_cache(8)
     def page(p):
         a,n,size=sheet['pages'][p]
-        raw=brotli.decompress(buf[a:a+n])
+        data=other if p<shared else buf
+        raw=brotli.decompress(data[a:a+n])
         assert len(raw)==size
         return raw
 
@@ -158,7 +182,7 @@ def reader(folder):
         p,start,w,h=index[i]
         raw=page(p)
         n=w*h
-        if version==4:
+        if version>=4:
             return predicted(raw,start,w,h,colors,matrix,lane)
         if raw[start]==0:
             return np.frombuffer(raw,np.uint8,4*n,start+1).reshape(h,w,4)
@@ -184,8 +208,34 @@ def reader(folder):
     return decode
 
 
+def inventory(original,release):
+    """Catch old banks left behind by an incremental copy before packaging."""
+    def files(root):
+        return {p.relative_to(root) for p in root.rglob('*')
+                if p.is_file() and p.name not in ('.DS_Store','.packed')}
+    source,actual=files(original),files(release)
+    expected=set(source)
+    for path in source:
+        if path.name!='poses.bin':
+            continue
+        header=path.with_name('pages.json')
+        expected.add(header)
+        sheet=json.loads((release/header).read_bytes())
+        if sheet['version']>=4:
+            folder=(release/path.parent).absolute()
+            bank=classic(folder) if sheet.get('lane')==1 else folder
+            expected.add(table_path(bank).relative_to(release.absolute()))
+    allowed={Path(name) for name in ('LICENSE','ARTWORK.md','AppIcon.icns')}
+    missing=expected-actual
+    extra=actual-expected-allowed
+    if missing or extra:
+        raise ValueError(f'Check stale or missing assets. Missing {sorted(missing)[:5]}, extra {sorted(extra)[:5]}')
+    print('PASS asset inventory',len(actual),'files')
+
+
 if __name__=='__main__':
     original,release=map(Path,sys.argv[1:])
+    inventory(original,release)
     checked=0
     for file in sorted(original.rglob('poses.bin')):
         bank=file.parent.relative_to(original)

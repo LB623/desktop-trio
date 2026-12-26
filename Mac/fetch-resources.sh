@@ -2,7 +2,15 @@
 # Historical entry point. A clean checkout now contains all drawing sources.
 set -euo pipefail
 mac="$(cd "$(dirname "$0")" && pwd)"
-if [[ $# -gt 1 ]]; then echo "用法：bash Mac/fetch-resources.sh [本地 1.13 安装包]" >&2; exit 2; fi
+if [[ $# -gt 1 || ( "${1:-}" == -* && "${1:-}" != --release ) ]]; then
+    echo "用法：bash Mac/fetch-resources.sh [--release | 本地 1.13 安装包]" >&2
+    exit 2
+fi
+release=false
+if [[ "${1:-}" == --release ]]; then
+    release=true
+    shift
+fi
 if [[ $# == 1 ]]; then
     expected=d8f9f3d3abef51ec32bc423ee6b27131cadf26985d5ad18c719a22c59836d134
     actual="$(shasum -a 256 < "$1")"
@@ -28,6 +36,10 @@ if [[ $# == 0 ]]; then
 else
     "$py" Art/render.py --from-1.13
 fi
-"$py" Art/compact.py
+if [[ "$release" == true ]]; then
+    "$py" Art/compact.py --release
+else
+    "$py" Art/compact.py
+fi
 "$py" Art/icon.py Resources/AppIcon.icns
 echo "Mac/Resources 已就绪"

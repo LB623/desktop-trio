@@ -52,9 +52,79 @@ import Foundation
         print("PASS v3/v4 paired colours, regenerated pages and tables, offset, length and missing bank")
     }
 
+    static func checkShared(_ root:URL) throws {
+        let fm=FileManager.default
+        let fixture=root.appendingPathComponent("v5")
+        let valid=try Frames(fixture.appendingPathComponent("Toys/dali"))
+        precondition(valid.pixels(0)==Data([41,0,1,15]))
+        for skin in ["dali","night"] {
+            let bank=try Frames(fixture.appendingPathComponent("Visits/\(skin)/send"))
+            let dark=skin=="night"
+            for i in [2,0,1,2,1,0] {
+                let colour:[UInt8]=[41,43,44]
+                let rgba=Data([colour[i]]+(dark ? [2,3,16]:[0,1,15]))
+                precondition(bank.pixels(i)==rgba && bank.hit(i,0,0)==dark)
+            }
+        }
+        let cases=["wrong-role","pickup","missing","length","order","duplicate","empty","all","unknown",
+                   "lane","colour","chain","legacy","block","short","local","source"]
+        for mode in cases {
+            let dir=root.appendingPathComponent("v5-"+mode)
+            try fm.copyItem(at:fixture,to:dir)
+            let base=dir.appendingPathComponent("Toys/dali")
+            let send=dir.appendingPathComponent("Visits/dali/send")
+            var test=send
+            let upstream=["chain","legacy","colour"].contains(mode)
+            let header=(upstream ? base:send).appendingPathComponent("pages.json")
+            var sheet=try JSONSerialization.jsonObject(with:Data(contentsOf:header)) as! [String:Any]
+            var pages=sheet["pages"] as! [[Int]]
+            switch mode {
+            case "wrong-role","pickup":
+                test=mode=="pickup" ? send.appendingPathComponent("Pickup"):dir.appendingPathComponent("Visits/dali/catch")
+                try fm.createDirectory(at:test,withIntermediateDirectories:true)
+                for name in ["index.json","pages.json","poses.bin"] {
+                    try fm.copyItem(at:send.appendingPathComponent(name),to:test.appendingPathComponent(name))
+                }
+            case "missing":
+                try fm.moveItem(at:base,to:base.appendingPathExtension("hold"))
+            case "length": pages[0][1]+=1
+            case "order": pages.swapAt(0,1)
+            case "duplicate": pages[1]=pages[0]
+            case "empty": sheet["shared"]=0
+            case "all": sheet["shared"]=3
+            case "unknown": sheet["shared"]=nil
+            case "lane": sheet["lane"]=nil
+            case "colour": sheet["lane"]=1
+            case "chain": sheet["version"]=5;sheet["shared"]=1
+            case "legacy": sheet["shared"]=1
+            case "block": try Data("[[0,9,1,1]]".utf8).write(to:send.appendingPathComponent("index.json"))
+            case "short": try Data([0]).write(to:base.appendingPathComponent("poses.bin"))
+            default:
+                // Warm both buffers, then replace just one with nonsense of
+                // the same length. Its sibling must still decode correctly.
+                let good=try Frames(send)
+                precondition(good.pixels(0) != nil && good.pixels(2) != nil)
+                let file=(mode=="local" ? send:base).appendingPathComponent("poses.bin")
+                let count=try Data(contentsOf:file).count
+                try fm.moveItem(at:file,to:file.appendingPathExtension("old"))
+                try Data(repeating:255,count:count).write(to:file)
+                let dark=try Frames(dir.appendingPathComponent("Visits/night/send"))
+                let broken=mode=="local" ? 2:0
+                precondition(dark.pixels(broken)==nil && !dark.hit(broken,0,0))
+                precondition(dark.pixels(2-broken)==Data([broken==2 ? 41:44,2,3,16]))
+                continue
+            }
+            sheet["pages"]=pages
+            try JSONSerialization.data(withJSONObject:sheet).write(to:header)
+            precondition((try? Frames(test))==nil,"v5 \(mode)")
+        }
+        print("PASS v5 shared and local colours, masks, order, \(cases.count) invalid or replaced banks")
+    }
+
     static func main() throws {
         if CommandLine.arguments[1]=="--cache" {
             try checkCache(URL(fileURLWithPath:CommandLine.arguments[2]))
+            try checkShared(URL(fileURLWithPath:CommandLine.arguments[2]))
             return
         }
         let original=URL(fileURLWithPath:CommandLine.arguments[1],isDirectory:true)

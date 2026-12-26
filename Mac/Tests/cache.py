@@ -29,3 +29,41 @@ for version in (3, 4):
         header = dict(version=version, lane=lane, pages=[[0, len(data), len(page)]], palette=palette)
         (folder / 'pages.json').write_text(json.dumps(header))
         (folder / 'index.json').write_text('[[0,0,1,1]]')
+
+# Two shared pages, then one local page at the same offset as the first.
+# Distinct literals and alpha values catch wrong-file and wrong-lane reads.
+root = work / 'v5'
+book = root / 'Characters/dali/neighbors.bin'
+book.parent.mkdir(parents=True)
+book.write_bytes(table.read_bytes())
+
+
+def literal(x):
+    return struct.pack('<BIIB8B', 5, 0, 1, 255, x, 0, 1, 15, x, 2, 3, 16)
+
+
+def write_bank(folder, values):
+    folder.mkdir(parents=True)
+    pages = []
+    with (folder / 'poses.bin').open('wb') as stream:
+        for x in values:
+            raw = literal(x)
+            buf = brotli.compress(raw)
+            pages.append([stream.tell(), len(buf), len(raw)])
+            stream.write(buf)
+    return pages
+
+
+source = root / 'Toys/dali'
+pages = write_bank(source, (41, 42, 43))
+header = dict(version=4, lane=0, pages=pages, palette=[])
+(source / 'pages.json').write_text(json.dumps(header))
+(source / 'index.json').write_text('[[0,0,1,1],[1,0,1,1],[2,0,1,1]]')
+classic = root / 'Visits/dali/send'
+night = root / 'Visits/night/send'
+local = write_bank(classic, (44,))
+night.mkdir(parents=True)
+for lane, folder in enumerate((classic, night)):
+    header = dict(version=5, lane=lane, shared=2, pages=pages[::2] + local, palette=[])
+    (folder / 'pages.json').write_text(json.dumps(header))
+    (folder / 'index.json').write_bytes((source / 'index.json').read_bytes())

@@ -7,10 +7,13 @@ final class Frames {
     private struct Sheet:Decodable {
         let version:Int
         let lane:Int?
+        let shared:Int?
         let pages:[[Int]]
         let palette:[Int]
     }
     private let bytes:Data
+    private let shared:Data
+    private let borrowed:Int
     private let index:[[Int]]
     private let pages:[[Int]]
     private let palette:[UInt32]
@@ -91,6 +94,26 @@ final class Frames {
              [key=="dali" ? "catch":"send","reply"].contains(base.lastPathComponent)) ||
             (root.lastPathComponent=="Visits" && key != "xiaoman" && ["send","catch","reply"].contains(base.lastPathComponent)) {
             url=root.appendingPathComponent(key).appendingPathComponent(base.lastPathComponent)
+        } else { throw CocoaError(.fileReadCorruptFile) }
+        return pickup ? url.appendingPathComponent("Pickup"):url
+    }
+
+    // A throw reuses the beginning of a solo trick. A return throw can
+    // reuse a catch. There are no paths in the sheet and no chained reads.
+    private static func opening(_ folder:URL) throws ->URL {
+        let source=folder.standardizedFileURL
+        let pickup=source.lastPathComponent=="Pickup"
+        let action=pickup ? source.deletingLastPathComponent():source
+        let actor=action.deletingLastPathComponent()
+        let group=actor.deletingLastPathComponent()
+        let name=actor.lastPathComponent
+        let url:URL
+        if action.lastPathComponent=="send",group.lastPathComponent=="Visits",
+           ["dali","aliu","laojiao"].contains(name) {
+            url=group.deletingLastPathComponent().appendingPathComponent("Toys").appendingPathComponent(name)
+        } else if action.lastPathComponent=="reply",name=="dali",
+                  ["Visits","Lantern"].contains(group.lastPathComponent) {
+            url=actor.appendingPathComponent("catch")
         } else { throw CocoaError(.fileReadCorruptFile) }
         return pickup ? url.appendingPathComponent("Pickup"):url
     }
@@ -237,21 +260,49 @@ final class Frames {
         bytes=try Data(contentsOf:file,options:.alwaysMapped)
         let length=bytes.count
         guard length>0 else { throw CocoaError(.fileReadCorruptFile) }
+        let prefix=sheet?.shared ?? 0
+        let opening:Data
+        var sourceKey:String?
+        if let sheet,sheet.version==5 {
+            guard sheet.lane != nil,prefix>0,prefix<sheet.pages.count else { throw CocoaError(.fileReadCorruptFile) }
+            let upstream=try Self.opening(source)
+            let path=upstream.appendingPathComponent("pages.json")
+            let base=try decoder.decode(Sheet.self,from:Data(contentsOf:path))
+            guard base.version==4,base.lane==0,base.palette.isEmpty,base.shared==nil else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            // The prefix is an ordered subset of whole pages in the other bank.
+            var remaining=base.pages[...]
+            for p in sheet.pages.prefix(prefix) {
+                guard let i=remaining.firstIndex(of:p) else { throw CocoaError(.fileReadCorruptFile) }
+                remaining=remaining[(i+1)...]
+            }
+            let other=upstream.appendingPathComponent("poses.bin")
+            sourceKey=Self.identity(other)
+            opening=try Data(contentsOf:other,options:.alwaysMapped)
+            guard !opening.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+        } else {
+            guard sheet?.shared==nil else { throw CocoaError(.fileReadCorruptFile) }
+            opening=Data()
+        }
+        shared=opening
+        borrowed=prefix
         let sheets:[[Int]]
         if let sheet {
             guard !sheet.pages.isEmpty,
                   (sheet.version==1 && sheet.palette.count==255 && sheet.lane==nil) ||
                   (sheet.version==2 && sheet.palette.count==2294 && sheet.lane==nil) ||
                   (sheet.version==3 && sheet.palette.count==8414 && (sheet.lane==0 || sheet.lane==1)) ||
-                  (sheet.version==4 && sheet.palette.isEmpty && (lane==0 || lane==1)),
+                  ((sheet.version==4 || sheet.version==5) && sheet.palette.isEmpty && (lane==0 || lane==1)),
                   sheet.palette.allSatisfy({ (0..<32768).contains($0) }),
-                  sheet.pages.allSatisfy({ p in
-                      p.count==3 && p[0]>=0 && (1...length).contains(p[1]) &&
-                      p[0]<=length-p[1] && (1...2_097_152).contains(p[2])
+                  sheet.pages.enumerated().allSatisfy({ i,p in
+                      let bound=i<prefix ? opening.count:length
+                      return p.count==3 && p[0]>=0 && (1...bound).contains(p[1]) &&
+                      p[0]<=bound-p[1] && (1...2_097_152).contains(p[2])
                   }) else { throw CocoaError(.fileReadCorruptFile) }
             sheets=sheet.pages
-            neighbors=sheet.version==4 ? try Neighbors.load(source,paired:sheet.lane != nil):nil
-            if sheet.version==4 {
+            neighbors=sheet.version>=4 ? try Neighbors.load(source,paired:sheet.lane != nil):nil
+            if sheet.version>=4 {
                 palette=[]
             } else if sheet.version>=2 {
                 // Low codes index opaque colours. Slot zero is the exact
@@ -263,7 +314,7 @@ final class Frames {
             palette=[]
             neighbors=nil
         }
-        let headerSize=sheet?.version==4 ? 9:1
+        let headerSize=(sheet?.version ?? 0)>=4 ? 9:1
         guard !blocks.isEmpty,blocks.allSatisfy({ b in
             guard b.count==4,b[0]>=0,b[1]>=0,(1...640).contains(b[2]),(1...420).contains(b[3]) else { return false }
             let n=b[2]*b[3]
@@ -275,9 +326,10 @@ final class Frames {
         pages=sheets
         // Both outfits read exactly the same compressed pages. Reuse the
         // expanded codes, but keep the coloured pixels and masks private.
-        if let key {
-            pageKeys=sheets.map { "\(key):\($0[0]):\($0[1]):\($0[2])" as NSString }
-        } else { pageKeys=sheets.map { _ in NSObject() } }
+        pageKeys=sheets.enumerated().map { i,p -> NSObject in
+            guard let id=i<prefix ? sourceKey:key else { return NSObject() }
+            return "\(id):\(p[0]):\(p[1]):\(p[2])" as NSString
+        }
         sequential=folder.lastPathComponent != "Pickup"
         index=blocks
         if let count {
@@ -289,10 +341,10 @@ final class Frames {
         cache.totalCostLimit = count == nil ? 10*1024*1024 : 7*1024*1024
     }
 
-    private func expand(_ offset:Int,_ length:Int,_ size:Int,_ algorithm:compression_algorithm)->Data? {
+    private func expand(_ input:Data,_ offset:Int,_ length:Int,_ size:Int,_ algorithm:compression_algorithm)->Data? {
         var data=Data(count:size)
         let produced=data.withUnsafeMutableBytes { out in
-            bytes.withUnsafeBytes { src in
+            input.withUnsafeBytes { src in
                 compression_decode_buffer(out.baseAddress!.assumingMemoryBound(to:UInt8.self),size,
                     src.baseAddress!.advanced(by:offset).assumingMemoryBound(to:UInt8.self),length,nil,algorithm)
             }
@@ -304,7 +356,8 @@ final class Frames {
         let key=pageKeys[number]
         if let page=Self.decoded.object(forKey:key) { return page.data }
         let p=pages[number]
-        guard let data=expand(p[0],p[1],p[2],COMPRESSION_BROTLI) else { return nil }
+        let file=number<borrowed ? shared:bytes
+        guard let data=expand(file,p[0],p[1],p[2],COMPRESSION_BROTLI) else { return nil }
         Self.decoded.setObject(Page(data),forKey:key,cost:data.count)
         return data
     }
@@ -374,7 +427,7 @@ final class Frames {
 
     func pixels(_ id:Int)->Data? {
         let b=index[id],n=b[2]*b[3]
-        if pages.isEmpty { return expand(b[0],b[1],n*4,COMPRESSION_ZLIB) }
+        if pages.isEmpty { return expand(bytes,b[0],b[1],n*4,COMPRESSION_ZLIB) }
         guard let page=load(b[0]) else { return nil }
         if let neighbors { return neighbors.decode(page,b[1],b[2],b[3],lane) }
         let start=b[1]+1

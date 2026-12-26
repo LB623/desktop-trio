@@ -1,6 +1,6 @@
 # 发布与增量更新
 
-主仓库保留程序、绘制脚本、测试和少量演示。安装包、完整图集和离屏验收原片留在 Git 之外。发布用 [GitHub Releases](https://github.com/LB623/desktop-trio/releases)。以下命令在仓库根目录执行。
+主仓库保留程序、绘制脚本、测试和封面。安装包、完整图集和离屏验收原片留在 Git 之外。发布用 [GitHub Releases](https://github.com/LB623/desktop-trio/releases)。演示视频作为 `desktop-trio-preview.mp4` 附在发行版里，供首页下载。以下命令在仓库根目录执行。
 
 ## 用补丁升级
 
@@ -21,23 +21,26 @@ shasum -a 256 dist/desktop-trio-1.18-macOS-arm64.zip
 
 ## 制作完整包
 
-从纯源码开始时，按[构建说明](../README.md#从源码构建)准备依赖和图集。已有最新原图集时只需执行下面几步。
+正式发布建议从干净的源码目录开始。按[构建说明](../README.md#从源码构建)准备好 Python 3.11 和 Xcode 工具。直接用 `--release` 绘制并压缩一次。
 
 ```sh
-Mac/Art/.venv/bin/python Mac/Art/compact.py --release
-Mac/Art/.venv/bin/python Mac/Art/icon.py Mac/Resources/AppIcon.icns
+bash Mac/fetch-resources.sh --release
 bash Mac/Player/build.sh
 bash Mac/Tests/banks.sh
 python3.11 Mac/package.py
 ```
 
-发布模式共享配套造型的压缩页。逐像素检查通过后，打包工具会核验本地签名和 arm64 架构，保留应用中文名和程序执行权限，在 `dist/` 生成以版本命名的 ZIP 并打印 SHA-256。这个签名是本地签名，未经过 Apple 公证。
+已有最新原图集和图标时，可将第一条命令换成 `Mac/Art/.venv/bin/python Mac/Art/compact.py --release`。如果原图、打包素材和应用之间出现多余或缺失的文件，先查明来源。换过目录结构或压缩模式时，在新目录重建可避免混入过期素材。
+
+逐像素检查通过后，打包工具会核验本地签名和 arm64 架构，保留应用中文名和程序执行权限，在 `dist/` 生成以版本命名的 ZIP 并打印 SHA-256。这个签名是本地签名，未经过 Apple 公证。
 
 ## 图集与体积
 
 日常构建使用独立的 v2 图集。发布时，程序从同一角色的每个动作库中均匀抽取至多 48 张切片，统计相邻像素的颜色组合，生成 `Characters/<角色>/neighbors.bin`。两套造型只有在轨道、尺寸和排列一致时才共用压缩页。无法配对的库可以独立保存。每个角色都有自己的色表，改一个角色不会改变其他人的色表。
 
 v4 按相邻颜色的序号存储像素。色表以外的值保留完整 RGBA，包括完全透明处的 RGB。普通页解压后最多 2 MiB，拖起动作的页最多 1 MiB。新图块使用标记 5，旧版的标记 4 仍表示两套完整像素。播放器也可读原始图集和 v1～v3。发布时应整套复制资源，不能用新版色表搭配旧版压缩页。
+
+v5 只复用同一角色、同一色表和相同两套造型的 v4 整页。三位老工友的串门起手可以借用各自的单人动作，大力回礼可以借用之前接住道具的动作。拖起中断只与相应的拖起动作配对。`pages.json` 中的 `shared` 标出开头有几页来自配对的库。播放器按固定的目录关系找到它们，一张图块只解压一页。旧播放器无法读取 v5，发布请保留完整的应用和配套素材。
 
 首次切换压缩格式会改动大量文件，通常直接发完整包更合适。以后只改程序时，保留相同的绘制环境、图集和打包方式，补丁就能复用旧版大部分内容。
 

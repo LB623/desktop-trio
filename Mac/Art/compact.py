@@ -16,6 +16,8 @@ import neighbors
 # A page fits a handful of neighbouring full-size characters. No full bank
 # needs to be expanded to answer a single click or draw one pose.
 PAGE = 1024 * 1024
+# A more expensive source page can undo the benefit of small pickup pages.
+SHARED_READ_SLACK = 32 * 1024
 
 
 def partners(root):
@@ -36,6 +38,39 @@ def partners(root):
         if classic!='xiaoman':
             for group in ('Events','Show','Hatch'):
                 yield root/group/classic,root/group/night
+
+
+def shared_sources(root):
+    # Those clips start with an existing performance. Only the listed
+    # pairs can share pages, and a source is never itself a consumer.
+    for suffix in ('','Pickup'):
+        for role in ('dali','aliu','laojiao'):
+            yield root/'Visits'/role/'send'/suffix,root/'Toys'/role/suffix
+        for group in ('Visits','Lantern'):
+            base = root/group/'dali'
+            yield base/'reply'/suffix,base/'catch'/suffix
+
+
+def shared_tiles(folder):
+    # Same dimensions, same pair of costumes, same colour table and
+    # byte-identical tag-5 data, including the literal RGBA exceptions.
+    sheet = json.loads((folder/'pages.json').read_bytes())
+    assert sheet['version']==4 and sheet['lane']==0 and 'shared' not in sheet
+    pages = sheet['pages']
+    blocks = [[] for _ in pages]
+    for pg,start,w,h in json.loads((folder/'index.json').read_bytes()):
+        blocks[pg].append((start,w,h))
+    tiles = {}
+    with (folder/'poses.bin').open('rb') as poses:
+        for pg,(offset,n,size) in enumerate(pages):
+            poses.seek(offset)
+            raw = brotli.decompress(poses.read(n))
+            assert len(raw)==size
+            end = size
+            for start,w,h in sorted(blocks[pg],reverse=True):
+                tiles[w,h,raw[start:end]] = (pg,start,w,h)
+                end = start
+    return pages,tiles
 
 
 def compatible(a,b):
@@ -122,7 +157,7 @@ def palette_for(banks,slots):
     return palette,find
 
 
-def encode(source, target, quality=6, partner=None, book=None):
+def encode(source, target, quality=6, partner=None, book=None, shared=None):
     sources,targets = (source,),(target,)
     if partner:
         sources += (partner[0],)
@@ -173,15 +208,25 @@ def encode(source, target, quality=6, partner=None, book=None):
     entries = [None]*len(blocks)
     pages = []
     page = bytearray()
+    other,tiles = shared_tiles(shared) if shared else ([],{})
+    matches = {}
+    borrowed = {}
     budget = 0
     target.mkdir(parents=True,exist_ok=True)
     with (target/'poses.bin').open('wb') as f:
-        def flush():
+        def flush(final=False):
             if not page:
                 return
-            payload = brotli.compress(bytes(page), quality=quality)
-            pages.append([f.tell(),len(payload),len(page)])
-            f.write(payload)
+            # Either reuse a complete page of sprites or leave the original
+            # page intact. Keep at least one local page and bound cold reads.
+            if matches and (pages or not final) and all(
+                    hit and other[hit[0]][2]<=len(page)+SHARED_READ_SLACK for hit in matches.values()):
+                borrowed.update(matches)
+            else:
+                payload = brotli.compress(bytes(page), quality=quality)
+                pages.append([f.tell(),len(payload),len(page)])
+                f.write(payload)
+            matches.clear()
             page.clear()
 
         for i in order(source,len(blocks)):
@@ -206,9 +251,23 @@ def encode(source, target, quality=6, partner=None, book=None):
                 flush()
                 budget = 0
             entries[i] = [len(pages),len(page),w,h]
+            if tiles:
+                matches[i] = tiles.get((w,h,tile))
             page.extend(tile)
             budget += cost
-        flush()
+        flush(final=True)
+    if borrowed:
+        # v5 prepends the source page descriptors. Every sprite still
+        # resolves to exactly one page, with no chained bank or frame reads.
+        used = sorted({hit[0] for hit in borrowed.values()})
+        ranks = {pg:j for j,pg in enumerate(used)}
+        pages = [other[pg] for pg in used]+pages
+        for i,entry in enumerate(entries):
+            if i in borrowed:
+                pg,start,w,h = borrowed[i]
+                entries[i] = [ranks[pg],start,w,h]
+            else:
+                entry[0] += len(used)
     for lane,folder in enumerate(targets):
         folder.mkdir(parents=True,exist_ok=True)
         if lane:
@@ -219,6 +278,8 @@ def encode(source, target, quality=6, partner=None, book=None):
         sheet = dict(version=version,palette=colors,pages=pages)
         if partner:
             sheet['lane'] = lane
+        if borrowed:
+            sheet.update(version=5,shared=len(used))
         dump(folder/'index.json',entries)
         dump(folder/'pages.json',sheet)
 
@@ -285,10 +346,14 @@ def color_books(source,target,groups,hashes):
 
 
 def pack(job):
-    group,quality,key,book = job
+    group,quality,key,book,shared = job
     digest = hashlib.sha256(key)
     if book:
         digest.update(book[1])
+    if shared:
+        # A rebuilt source may change the compressed offsets as well as pixels.
+        digest.update((shared/'.packed').read_bytes())
+        digest.update((shared/'pages.json').read_bytes())
     def current(target,lane):
         stamp = target/'.packed'
         return (stamp.is_file() and stamp.read_text()==digest.hexdigest() and
@@ -300,7 +365,7 @@ def pack(job):
     # cause a partial output to be accepted on the next build.
     for _,target in group:
         (target/'.packed').write_text('')
-    encode(*group[0],quality,group[1] if len(group)==2 else None,book)
+    encode(*group[0],quality,group[1] if len(group)==2 else None,book,shared)
     for _,target in group:
         (target/'.packed').write_text(digest.hexdigest())
         print('Packed',target,flush=True)
@@ -320,9 +385,14 @@ def compact(source,target,release=False):
                 groups[classic].extend(groups.pop(night))
     hashes = {folder:fingerprint(group,quality) for folder,group in groups.items()}
     books = color_books(source,target,groups,hashes) if release else {}
-    jobs = [(group,quality,hashes[f],books.get(f)) for f,group in groups.items()]
+    shared = {f:groups[other][0][1] for f,other in shared_sources(source)
+              if f in books and books[f]==books.get(other)
+              and len(groups[f])==len(groups[other])==2}
+    jobs = [(group,quality,hashes[f],books.get(f),shared.get(f)) for f,group in groups.items()]
     with ProcessPoolExecutor(max_workers=min(3 if release else 6,os.cpu_count() or 2)) as pool:
-        list(pool.map(pack,jobs))
+        # Read only finished v4 sources, also on incremental builds.
+        list(pool.map(pack,(job for job in jobs if not job[-1])))
+        list(pool.map(pack,(job for job in jobs if job[-1])))
 
 
 if __name__ == '__main__':

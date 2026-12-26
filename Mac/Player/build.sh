@@ -12,7 +12,7 @@ ready() {
     # the secondary lane can have an empty poses.bin placeholder.
     local header="${1%/*}/pages.json"
     [[ "$1" == */poses.bin && -f "$1" && -s "$header" ]] &&
-        [[ "$(plutil -extract version raw -o - "$header")" == [34] &&
+        [[ "$(plutil -extract version raw -o - "$header")" == [345] &&
            "$(plutil -extract lane raw -o - "$header")" == 1 ]]
 }
 
@@ -65,8 +65,8 @@ cat >"$contents/Info.plist" <<'PLIST'
     <key>CFBundleExecutable</key><string>VisitLive</string>
     <key>CFBundleIconFile</key><string>AppIcon.icns</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleVersion</key><string>26</string>
-    <key>CFBundleShortVersionString</key><string>1.26</string>
+    <key>CFBundleVersion</key><string>27</string>
+    <key>CFBundleShortVersionString</key><string>1.27</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
