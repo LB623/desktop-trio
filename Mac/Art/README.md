@@ -4,6 +4,7 @@
 
 - [Cast](Cast) 定义阵容、外观和各人的行动偏好。存档用 `skinID` 识别装扮，互动图集用 `art` 指定目录名，省略时取 `characterID`。[workers.py](workers.py) 生成独立工友、脚和手的定位点、眼球位置和点击区域。
 - [render.py](render.py) 按依赖顺序运行绘制脚本。每套配色在独立进程中绘制，输出到 `Art/Generated/`。动作和道具分层，用图块编号引用每一帧。
+- [icon.py](icon.py) 用原班三人的绘图代码和系统的 `iconutil` 生成应用图标。16 和 32 像素单独调整轮廓。名单和衣柜头像直接取每套造型的动作帧。
 - [hatch.py](hatch.py) 绘制「今天谁带娃」。三条路线共用前 157 帧，最后一次弹起后按选中的工友分开。在 `Mac/` 目录运行 `bash Tests/hatch.sh` 可离屏回放三种结局，检查原速、半速和选人时机。
 - [compact.py](compact.py) 逐组校验点击蒙版，将相邻姿势合并成小页，用 Brotli 无损压缩到 `Mac/Resources/`。调色板之外的颜色保留原值。独立行走时的蒙版另存，排除脚底阴影。
 - [Frames.swift](../Player/Frames.swift) 用系统 Compression 框架按需读取。正式运行无需 Python 或联网。

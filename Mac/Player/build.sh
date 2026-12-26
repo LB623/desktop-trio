@@ -29,6 +29,10 @@ for file in Hatch/{dali,night,aliu,laojiao,props}/{tracks.json,poses.bin,index.j
     {Toys/{xiaoman,star},Moments/{xiaoman,star}/{type,cinema,cell,heat,coffee}}/{tracks.json,timing.json,poses.bin,index.json,Pickup/tracks.json,Pickup/poses.bin,Pickup/index.json}; do
     ready "$assets/$file" || { echo "缺少资源 $assets/$file" >&2; exit 1; }
 done
+if ! test -s "$assets/AppIcon.icns"; then
+    echo "缺少应用图标，请在 Mac 目录运行 Art/.venv/bin/python Art/icon.py Resources/AppIcon.icns" >&2
+    exit 1
+fi
 mkdir -p "$contents/MacOS" "$contents/Resources"
 xcrun swiftc -parse-as-library -swift-version 5 -O -target "$(uname -m)-apple-macos13.0" \
     "$src"/*.swift "$src"/../Pocket/*.swift -o "$contents/MacOS/VisitLive"
@@ -43,9 +47,10 @@ cat >"$contents/Info.plist" <<'PLIST'
     <key>CFBundleName</key><string>底下那仨</string>
     <key>CFBundleIdentifier</key><string>local.dixianasa.workmates</string>
     <key>CFBundleExecutable</key><string>VisitLive</string>
+    <key>CFBundleIconFile</key><string>AppIcon.icns</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleVersion</key><string>18</string>
-    <key>CFBundleShortVersionString</key><string>1.18</string>
+    <key>CFBundleVersion</key><string>19</string>
+    <key>CFBundleShortVersionString</key><string>1.19</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>

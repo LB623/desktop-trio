@@ -64,7 +64,8 @@ private final class Surface {
         let res=URL(fileURLWithPath:args[1])
         let mode=args[2]
         let half=mode.hasSuffix("half"),factor=half ? 2 : 1
-        let name=half ? String(mode.dropLast(4)) : mode
+        let take=half ? String(mode.dropLast(4)) : mode
+        let name=take=="locate" ? "intercept":take
         let cast=try Cast(resources:res)
         let v=try Visits(resources:res)
         let device=MTLCreateSystemDefaultDevice()!,queue=device.makeCommandQueue()!
@@ -109,7 +110,15 @@ private final class Surface {
                 let t0=DispatchTime.now().uptimeNanoseconds
                 var events=[String]()
                 if f%factor==0 {
+                    if take=="locate",let i=[28:2,157:0,302:1][n] {
+                        for s in stages { s.dismissLocator() }
+                        stages[i].locate()
+                    }
                     for s in surfaces { s.renderer.update(atTime:100+Double(n)/60) }
+                    if take=="locate" {
+                        let markers=stages.filter { $0.locator.target != nil }
+                        require(markers.count<=1 && (n<410 || markers.isEmpty),"locator did not retire")
+                    }
                     if n==start && !auto {
                         require(v.request(dodge || stacked || battle ? [.plane] : Visit.allCases,ending:ending),"request")
                         events.append("request")

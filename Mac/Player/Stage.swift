@@ -37,6 +37,7 @@ final class Stage: SKScene {
     var dragWide: Bool { !state.atHome || boxOpacity>0 }
     let toy=SoloToy()
     let echoes=KeyEcho()
+    let locator=Locator()
     var neighborGap:()->CGFloat = { .infinity }
     func fits(_ key:Moment)->Bool {
         neighborGap()>=(key == .heat ? 136 : key == .type ? 92 : 106)
@@ -176,6 +177,7 @@ final class Stage: SKScene {
         super.init(size: canvasSize)
         scaleMode = .aspectFit
         backgroundColor = .clear
+        addChild(locator)
         addChild(cast)
         cast.addChild(toy)
         echoes.position=CGPoint(x:2*Placement.pivot,y:215)
@@ -481,6 +483,7 @@ final class Stage: SKScene {
     private(set) var playbackPaused = false
 
     func resetForRest() {
+        dismissLocator()
         manualNap=false
         echoes.clear()
         endGather()
@@ -510,10 +513,33 @@ final class Stage: SKScene {
         if paused { clearContact() }
         dream.isPaused=paused
         self.playbackPaused = paused
-        view?.preferredFramesPerSecond = paused ? 10 : Int(clip.fps.rounded())
+        view?.preferredFramesPerSecond=displayRate
+    }
+
+    var displayRate:Int { playbackPaused && locator.target==nil ? 10 : Int(clip.fps.rounded()) }
+    func locate() {
+        locator.show(actor.actorID)
+        if playbackPaused { view?.preferredFramesPerSecond=displayRate }
+    }
+    func dismissLocator() {
+        guard locator.target != nil else { return }
+        locator.clear()
+        if playbackPaused { view?.preferredFramesPerSecond=displayRate }
     }
 
     override func update(_ currentTime: TimeInterval) {
+        defer {
+            if locator.target != nil {
+                let x:CGFloat=state.sleeping ? (state.facingLeft ? 43 : -43):0
+                let y:CGFloat=state.sleeping ? 198:toy.playing ? 282:237
+                // The last turning pose has already planted the mirrored
+                // boot. Its helmet stays centred on the fixed stage pivot.
+                let foot=state.motion == .turn ? 2*Placement.pivot:echoes.position.x
+                let center=cast.convert(CGPoint(x:foot,y:0),to:self)
+                locator.update(currentTime,at:center,offset:CGPoint(x:x,y:y))
+                if playbackPaused && locator.target==nil { view?.preferredFramesPerSecond=displayRate }
+            }
+        }
         guard !playbackPaused else { return }
         let dt=currentTime-(previousTime ?? currentTime)
         previousTime=currentTime

@@ -101,6 +101,7 @@ private final class Player: NSObject {
 
     func leave() {
         release(cancel:true)
+        stage.dismissLocator()
         stage.echoes.clear()
         active=false
         stage.endGather()
@@ -116,7 +117,7 @@ private final class Player: NSObject {
     private func present() {
         let view = SKView(frame: CGRect(origin: .zero, size: stageSize))
         view.allowsTransparency = true
-        view.preferredFramesPerSecond = Int(stage.clip.fps.rounded())
+        view.preferredFramesPerSecond=stage.displayRate
         view.disableDepthStencilBuffer = true
 
         panel = Overlay(contentRect: view.frame,
@@ -280,6 +281,7 @@ private final class Player: NSObject {
     }
 
     var id:String { stage.actor.characterID }
+    var activeKey:String { keys.active }
     var busy:Bool {
         stage.pressed || stage.state.dragging || !stage.state.atHome || stage.toy.playing ||
             stage.state.motion == .nap || stage.state.motion == .wake
@@ -325,8 +327,9 @@ private final class Player: NSObject {
             let entry=NSMenuItem(title:skin.title,action:#selector(changeSkin(_:)),keyEquivalent:"")
             entry.target=self
             entry.representedObject=skin.skinID
-            let frame=skin.atlas.frames[skin.atlas.clip.clips["home"]![0]+12]
-            entry.image=NSImage(cgImage:frame.cgImage(),size:NSSize(width:40,height:32))
+            if let portrait=CrewMember.portrait(skin) {
+                entry.image=NSImage(cgImage:portrait,size:NSSize(width:26,height:22))
+            }
             wardrobe.addItem(entry)
         }
         look.submenu=wardrobe
@@ -581,7 +584,13 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var poll:Timer?
     private var waiting:RehearsalClock.Job?
     private var solo=false
-    private var attendees=[(Player,NSMenuItem,NSMenuItem)]()
+    private struct Badge {
+        let player:Player
+        let entry,locate,only,toggle,settings:NSMenuItem
+        let portraits:[String:NSImage]
+    }
+    private var attendees=[Badge]()
+    private let crew=NSMenuItem(),everyone=NSMenuItem(),stageSettings=NSMenuItem()
     private let free=NSMenuItem(), cards=NSMenuItem(), errand=NSMenuItem(), delivery=NSMenuItem()
     private let watch=NSMenuItem(), yawn=NSMenuItem(), costume=NSMenuItem()
     private let half=NSMenuItem(), hint=NSMenuItem(), interaction=NSMenuItem()
@@ -652,6 +661,11 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         add(pauseWork,"收工",#selector(toggleRest))
         add(snooze,"全员午睡",#selector(sleepAll))
+        menu.addItem(.separator())
+        let roster=NSMenu()
+        roster.autoenablesItems=false
+        crew.submenu=roster
+        menu.addItem(crew)
         let settings=NSMenu()
         let link=menu.addItem(withTitle:"桌面联动",action:nil,keyEquivalent:"")
         link.submenu=settings
@@ -706,6 +720,7 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
         add(watch,"叫老焦望风",#selector(cue(_:)))
         add(free,"各自活动 · 双击玩绝招",#selector(job(_:)))
         let visitsMenu=NSMenu()
+        visitsMenu.autoenablesItems=false
         menu.addItem(withTitle:"隔空串门",action:nil,keyEquivalent:"").submenu=visitsMenu
         add(retort,"纸飞机大战 · 大力扔回去",#selector(invite(_:)),visitsMenu)
         add(snatch,"纸飞机大战 · 阿溜半路截胡",#selector(invite(_:)),visitsMenu)
@@ -722,11 +737,19 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
         visitsMenu.addItem(.separator())
         add(spontaneous,"让他们自己串门",#selector(toggleVisits),visitsMenu)
         menu.addItem(.separator())
-        add(costume,"大力换装",#selector(outfit))
-        add(half,"小剧场半速",#selector(rate))
-        add(interaction,"小剧场鼠标互动",#selector(enable))
+        let house=NSMenu()
+        house.autoenablesItems=false
+        stageSettings.title="小剧场设置"
+        stageSettings.submenu=house
+        menu.addItem(stageSettings)
+        add(costume,"大力换装",#selector(outfit),house)
+        add(half,"小剧场半速",#selector(rate),house)
+        add(interaction,"小剧场鼠标互动",#selector(enable),house)
+        let plan=CrewPlan(cast.actors,independent:prefs.bool(forKey:CrewPlan.preference)) { actor in
+            let keys=Preferences(actorID:actor.actorID,characterID:actor.characterID)
+            return prefs.object(forKey:keys.active) as? Bool
+        }
         for actor in cast.actors {
-            let member=Theatre.company.contains(actor.characterID)
             let spot:[String:CGFloat]=["dali":-Placement.spacing,"aliu":0,"laojiao":Placement.spacing]
             let initial:Placement
             if let dx=spot[actor.characterID], !prefs.bool(forKey:Preferences.box) {
@@ -753,15 +776,31 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
             player.stage.joinVisit={ [weak self] stage in self?.visits.join(stage) ?? false }
             player.facingChanged={ [weak self] stage,left in self?.visits.rememberFacing(stage,left:left) }
             players.append(player)
-            let settings=menu.addItem(withTitle:"\(actor.name)的设置",action:nil,keyEquivalent:"")
+            let entry=roster.addItem(withTitle:actor.name,action:nil,keyEquivalent:"")
+            let detail=NSMenu()
+            detail.autoenablesItems=false
+            entry.submenu=detail
+            let locate=NSMenuItem(),only=NSMenuItem(),toggle=NSMenuItem()
+            add(locate,"",#selector(pointOut(_:)),detail)
+            add(toggle,"",#selector(togglePlayer(_:)),detail)
+            add(only,"只看"+actor.name,#selector(selectCrew(_:)),detail)
+            for item in [entry,locate,toggle,only] { item.representedObject=actor.actorID }
+            let settings=detail.addItem(withTitle:"动作与设置",action:nil,keyEquivalent:"")
             let controls=NSMenu()
             player.controls(in:controls)
             settings.submenu=controls
-            let toggle=NSMenuItem()
-            add(toggle,"",#selector(togglePlayer(_:)))
-            attendees.append((player,toggle,settings))
-            if !member && prefs.bool(forKey:activeKey(player)) { returning.append(player) }
+            var portraits=[String:NSImage]()
+            for skin in actor.skins {
+                if let face=CrewMember.portrait(skin) {
+                    portraits[skin.skinID]=NSImage(cgImage:face,size:NSSize(width:26,height:22))
+                }
+            }
+            attendees.append(Badge(player:player,entry:entry,locate:locate,only:only,toggle:toggle,
+                                   settings:settings,portraits:portraits))
+            if plan.returning.contains(actor.actorID) { returning.append(player) }
         }
+        roster.addItem(.separator())
+        add(everyone,"全员上场 · 各自活动",#selector(selectCrew(_:)),roster)
         menu.addItem(.separator())
         menu.addItem(hint)
         add(NSMenuItem(),"退出底下那仨",#selector(quit))
@@ -769,7 +808,7 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
         status.button?.image=NSImage(systemSymbolName:"figure.2",accessibilityDescription:"底下那仨")
         status.button?.title="那仨"
         status.button?.imagePosition = .imageLeading
-        status.button?.toolTip="底下那仨 · 把鼠标移到牌桌上，看看谁忘了藏牌"
+        status.button?.toolTip="底下那仨 · 在工友名单里找人、换装或叫人上场"
         status.menu=menu
         play.changed={ [weak self] n in
             guard let self else { return }
@@ -800,7 +839,10 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.contentView=container
         play.night=lead.stage.skin.skinID=="night"
         panel.setFrameOrigin(center)
+        solo=plan.solo
+        if solo { play.rest(detached:true) }
         stage.presentScene(play)
+        if solo { stage.isPaused=true }
         play.progress={ [weak self] n in
             guard let self else { return }
             self.prefs.set(n,forKey:self.tripKey)
@@ -820,7 +862,7 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
         inputs.cargo={ [weak self] in self?.play.arrive($0) }
         inputs.start()
         if !rest.stopped { resume() }
-        menuWillOpen(menu)
+        menuNeedsUpdate(menu)
     }
 
     func applicationWillTerminate(_ notification:Notification) {
@@ -841,7 +883,7 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
         return [kind.sender,kind.receiver].allSatisfy { id in
             guard let p=players.first(where:{$0.id==id}) else { return false }
             if solo { return p.active && p.stage.acceptsVisits }
-            return prefs.object(forKey:activeKey(p)) as? Bool != false && p.stage.acceptsVisits
+            return prefs.object(forKey:p.activeKey) as? Bool != false && p.stage.acceptsVisits
         }
     }
     @objc private func toggleVisits() {
@@ -985,7 +1027,6 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private var lead:Player { players.first { $0.id=="dali" }! }
-    private func activeKey(_ p:Player)->String { "Actors.\(p.stage.actor.actorID).active" }
     private func local(_ p:CGPoint)->CGPoint { CGPoint(x:p.x-Theatre.wing,y:102-p.y) }
     private func schedule() {
         poll?.invalidate()
@@ -1063,16 +1104,17 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
         if solo { continuePull() }
     }
 
-    private func separate() {
+    private func separate(selecting:Bool=false) {
         guard !rest.stopped,!solo,play.clock.beat == .free else { return }
         courier.stop()
         solo=true
         panel.ignoresMouseEvents=true
         panel.orderOut(nil)
         stage.isPaused=true
+        let available=selecting || players.contains { $0.active || (Theatre.company.contains($0.id) && prefs.object(forKey:$0.activeKey) as? Bool != false) }
         for p in players where Theatre.company.contains(p.id) {
             if p.id=="dali" { p.stage.setBox(prefs.bool(forKey:Preferences.box)) }
-            if prefs.object(forKey:activeKey(p)) as? Bool != false || p===grab?.actor { p.enter() }
+            if !available || prefs.object(forKey:p.activeKey) as? Bool != false || p===grab?.actor { p.enter() }
         }
         continuePull()
         if !afterSplit.isEmpty {
@@ -1139,6 +1181,12 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
         else if sender===free { target = .free }
         else if sender===errand && !play.clock.walkingOut { target = .errand }
         else { target = .cards }
+        if target != .free {
+            // Calling the three back explicitly also makes the next split
+            // usable after "only Xiaoman" or a partial solo roster.
+            prefs.set(false,forKey:CrewPlan.preference)
+            for p in players where Theatre.company.contains(p.id) { prefs.set(true,forKey:p.activeKey) }
+        }
         gather(target)
     }
     @objc private func rate() { play.slow.toggle() }
@@ -1149,7 +1197,7 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
         lead.stage.wear(play.night ? "night" : "classic")
     }
 
-    func menuWillOpen(_ menu:NSMenu) {
+    func menuNeedsUpdate(_ menu:NSMenu) {
         guard play != nil,!players.isEmpty else { return }
         let job=waiting ?? play.clock.job
         cards.state=job == .cards ? .on : .off
@@ -1168,7 +1216,7 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else { inLine=true }
         snatch.title=inLine ? "纸飞机大战 · 阿溜半路截胡" : "截胡需把阿溜放在两人中间，三人站齐"
         snatch.isEnabled=inLine && retort.isEnabled && players.contains { p in
-            p.id=="aliu" && p.stage.acceptsVisits && (solo ? p.active : prefs.object(forKey:activeKey(p)) as? Bool != false)
+            p.id=="aliu" && p.stage.acceptsVisits && (solo ? p.active : prefs.object(forKey:p.activeKey) as? Bool != false)
         }
         spontaneous.state=visits.automatic ? .on : .off
         snooze.title=allAsleep ? "叫醒大家" : "全员午睡"
@@ -1212,21 +1260,97 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
         interaction.isHidden=solo
         interaction.state=play.interactive ? .on : .off
         half.state=play.slow ? .on : .off
-        for (p,toggle,settings) in attendees {
+        stageSettings.isHidden=solo
+        var present=0
+        let unlocked=canSelectCrew
+        for row in attendees {
+            let p=row.player
             p.refreshMenu()
-            toggle.title=p.active ? "让\(p.stage.actor.name)休息" : "叫\(p.stage.actor.name)上场"
-            toggle.isHidden = resting || (!solo && Theatre.company.contains(p.id))
-            settings.isHidden = !p.active
+            let info=CrewMember(p.stage,active:p.active,table:solo ? nil:play,stopped:resting)
+            if info.onDuty { present+=1 }
+            row.entry.title=info.title
+            row.entry.image=row.portraits[info.skin]
+            row.entry.state=info.onDuty ? .on:.off
+            row.locate.title=info.locateTitle
+            row.locate.isHidden = !info.onDuty
+            row.locate.isEnabled=info.canLocate
+            row.toggle.title=info.toggleTitle
+            row.toggle.isHidden = !solo && Theatre.company.contains(p.id)
+            row.toggle.isEnabled=canToggle(p)
+            if solo && p.active && sleepers.count==1 { row.toggle.title+=" · 至少留一位" }
+            else if !row.toggle.isEnabled { row.toggle.title+=" · 等动作结束" }
+            row.only.isEnabled=unlocked && !(solo && p.active && sleepers.count==1)
+            row.only.title="只看"+info.name+(unlocked ? "" : " · 等动作结束")
+            row.settings.isHidden = !info.individual
         }
+        crew.isEnabled = !resting
+        crew.title=resting ? "工友名单" : "工友名单 · \(present) 人当班"
+        everyone.isEnabled=unlocked && (!solo || present<players.count)
         if resting { hint.title="已收工，恢复后不补演" }
-        else if allAsleep { hint.title="点梦泡换梦，点小人叫醒" }
+        else if allAsleep { hint.title=present==1 ? "点小人叫醒，想换梦就点梦泡":"点梦泡换梦，点小人叫醒" }
+        else if present==1 { hint.title="双击玩绝招，想找搭档就打开工友名单" }
         else { hint.title=solo ? "⌥ 点人串门，双击玩绝招，起手再点加码" : "靠近抓现行，拖走一个就能各自活动" }
     }
 
+    private func member(_ item:NSMenuItem)->Player? {
+        guard let key=item.representedObject as? String else { return nil }
+        return players.first { $0.stage.actor.actorID==key }
+    }
+
+    @objc private func pointOut(_ item:NSMenuItem) {
+        guard !rest.stopped,let p=member(item) else { return }
+        let info=CrewMember(p.stage,active:p.active,table:solo ? nil:play,stopped:false)
+        guard info.canLocate else { return }
+        play.locator.clear()
+        for person in players { person.stage.dismissLocator() }
+        if info.individual { p.stage.locate() }
+        else { play.locator.show(p.id) }
+    }
+
+    private func canToggle(_ p:Player)->Bool {
+        guard !rest.stopped,waiting==nil,grab==nil,afterSplit.isEmpty,!visits.engaged,
+              solo || !Theatre.company.contains(p.id) else { return false }
+        return !p.active || ((!solo || sleepers.count>1) && CrewMember.canLeave(p.stage))
+    }
+
+    private var canSelectCrew:Bool {
+        guard !rest.stopped,waiting==nil,grab==nil,afterSplit.isEmpty,!visits.engaged,
+              CrewMember.canSplit(solo ? nil:play) else { return false }
+        return sleepers.allSatisfy { CrewMember.canLeave($0.stage) }
+    }
+
+    @objc private func selectCrew(_ item:NSMenuItem) {
+        guard canSelectCrew else { return }
+        let one=member(item)
+        guard item===everyone || one != nil else { return }
+        queued=nil
+        courier.stop()
+        for p in players { prefs.set(one==nil || p===one,forKey:p.activeKey) }
+        prefs.set(true,forKey:CrewPlan.preference)
+        // Switching from the table uses its safe hand-off before opening any
+        // solo panels. Only the explicitly selected actors may enter.
+        if !solo {
+            play.detach()
+            separate(selecting:true)
+        }
+        for p in players {
+            let selected=one==nil || p===one
+            if selected && !p.active { p.enter() }
+            if !selected && p.active { p.leave() }
+        }
+        if let one { one.stage.locate() }
+        schedule()
+        pocket?.refresh()
+    }
+
     @objc private func togglePlayer(_ item:NSMenuItem) {
-        guard !rest.stopped,let (p,_,_)=attendees.first(where:{$0.1===item}),solo || !Theatre.company.contains(p.id) else { return }
+        guard let p=member(item),canToggle(p) else { return }
+        courier.stop()
         if p.active { p.leave() } else { p.enter() }
-        prefs.set(p.active,forKey:activeKey(p))
+        prefs.set(p.active,forKey:p.activeKey)
+        if solo { prefs.set(true,forKey:CrewPlan.preference) }
+        schedule()
+        pocket?.refresh()
     }
 
     func applicationDidChangeScreenParameters(_ notification:Notification) {

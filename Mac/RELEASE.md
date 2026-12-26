@@ -25,6 +25,7 @@ shasum -a 256 dist/desktop-trio-1.18-macOS-arm64.zip
 
 ```sh
 Mac/Art/.venv/bin/python Mac/Art/compact.py --release
+Mac/Art/.venv/bin/python Mac/Art/icon.py Mac/Resources/AppIcon.icns
 bash Mac/Player/build.sh
 bash Mac/Tests/banks.sh
 python3.11 Mac/package.py

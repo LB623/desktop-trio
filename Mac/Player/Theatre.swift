@@ -52,6 +52,7 @@ final class Theatre: SKScene {
     private var fromCart=false
     private var pivots=[String:CGPoint]()
     let echoes=KeyEcho()
+    let locator=Locator()
     private(set) var players=[String:SoloToy]()
     private var program=[String:Act]()
     private let seats=["dali":61,"aliu":153,"laojiao":245]
@@ -63,6 +64,11 @@ final class Theatre: SKScene {
     private var echoOwner="dali"
     private(set) var automaticNap=false
     func footOrigin(_ id:String)->CGPoint { pivots[id] ?? .zero }
+    func onStage(_ id:String)->Bool {
+        guard clock.beat != .free,trace[id] != nil else { return false }
+        if id=="dali" && clock.beat == .errand { return (sprites[id+"_solo"]?.alpha ?? 0)>0.15 }
+        return true
+    }
 
     private var fraction=0.0
     private(set) var clock:RehearsalClock
@@ -112,6 +118,7 @@ final class Theatre: SKScene {
         backgroundColor = .clear
         scaleMode = .aspectFit
         addChild(echoes)
+        addChild(locator)
         focus("dali")
         for id in Self.company {
             let node=SoloToy()
@@ -491,6 +498,7 @@ final class Theatre: SKScene {
     }
 
     func detach() {
+        locator.clear()
         echoes.clear()
         clearProgram()
         if !clock.performing { events.withdraw(keepCargo:true) }
@@ -520,6 +528,7 @@ final class Theatre: SKScene {
     }
 
     func rest(detached:Bool) {
+        locator.clear()
         echoes.clear()
         clearProgram()
         automaticNap=false
@@ -561,6 +570,18 @@ final class Theatre: SKScene {
     func resetTime() { last=nil; fraction=0 }
 
     override func update(_ time:TimeInterval) {
+        defer {
+            if let id=locator.target {
+                let feet=footOrigin(id)
+                let sleeping=clock.beat == .nap
+                let top:CGFloat=sleeping ? 198 : clock.beat == .hatch ? 342 : clock.beat == .interlude ? 282:237
+                let turning=id=="dali" && clock.beat == .errand && clock.frame<35
+                let x=turning ? CGFloat(2*seats[id]!) : max(-2*Self.wing+50,min(562,2*(feet.x+40)))
+                let point=CGPoint(x:x,y:min(342-top,2*feet.y))
+                locator.update(time,at:onStage(id) ? point:nil,offset:CGPoint(x:sleeping ? -43:0,y:top))
+                if clock.beat == .errand && id=="dali" { locator.alpha*=sprites["dali_solo"]?.alpha ?? 0 }
+            }
+        }
         let dt=max(0,time-(last ?? time))
         last=time
         let frames=dt*60

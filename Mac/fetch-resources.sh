@@ -29,4 +29,5 @@ else
     "$py" Art/render.py --from-1.13
 fi
 "$py" Art/compact.py
+"$py" Art/icon.py Resources/AppIcon.icns
 echo "Mac/Resources 已就绪"
