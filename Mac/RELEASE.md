@@ -1,6 +1,8 @@
 # 发布与增量更新
 
-主仓库保留程序、绘制脚本、测试和封面。安装包、完整图集和离屏验收原片留在 Git 之外。发布用 [GitHub Releases](https://github.com/LB623/desktop-trio/releases)。演示视频作为 `desktop-trio-preview.mp4` 附在发行版里，供首页下载。以下命令在仓库根目录执行。
+主仓库保留程序、绘制脚本、测试和封面。安装包、完整图集和离屏验收原片留在 Git 之外。发布用 [GitHub Releases](https://github.com/LB623/desktop-trio/releases)。以下命令在仓库根目录执行。
+
+首页链接指向最新正式版里的三个附件。窗边朋友与小屏对照片用 `desktop-trio-preview.mp4`，工友小剧场用 `desktop-trio-workers.mp4`，小屏放大演示用 `desktop-trio-lcd.mp4`。发布前按[验证说明](../README.md#看代码和验证)重放，确认影片与当前程序一致，再核对附件名和校验值。
 
 ## 用补丁升级
 

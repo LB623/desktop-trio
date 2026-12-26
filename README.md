@@ -1,16 +1,24 @@
 # 底下那仨
 
-大力、阿溜和老焦住在你的 Mac 桌面底下。你敲键盘，他们掏出小键盘跟打。老焦扔出的纸飞机落在大力头上，他会扔回去。至于能不能飞回老焦手里，还得看阿溜。第四位工友小满带着一只萤火虫，随时可以叫她上场。
+住在 Mac 桌面边上的像素小伙伴。你敲键盘，大力、阿溜和老焦掏出小键盘跟打。小满捧着一只萤火虫来串门。窗边还有垂耳兔奶糖和小海豹泡泡，一个能用耳朵接草莓，另一个会把气泡顶成星星。
 
-[下载 Mac 版](https://github.com/LB623/desktop-trio/releases/latest) · [看 60 秒演示](https://github.com/LB623/desktop-trio/releases/latest/download/desktop-trio-preview.mp4) · [接一块小屏](#接一块小屏) · [从源码构建](#从源码构建) · [授权范围](#授权范围)
+[下载 Mac 版](https://github.com/LB623/desktop-trio/releases/latest) · [看窗边朋友和小屏同步](https://github.com/LB623/desktop-trio/releases/latest/download/desktop-trio-preview.mp4) · [看工友小剧场](https://github.com/LB623/desktop-trio/releases/latest/download/desktop-trio-workers.mp4) · [接一块小屏](#接一块小屏) · [从源码构建](#从源码构建) · [授权范围](#授权范围)
 
-[![大力、阿溜、老焦和小满一起站在像素屋顶上](docs/cover.png)](https://github.com/LB623/desktop-trio/releases/latest/download/desktop-trio-preview.mp4)
+[![大力、阿溜、老焦和小满与垂耳兔奶糖、小海豹泡泡站在窗台上](docs/cover.png)](https://github.com/LB623/desktop-trio/releases/latest/download/desktop-trio-preview.mp4)
 
 ## 第一次见面
 
 适用于 Apple Silicon 和 macOS 13 及以上。下载发行页里以 `macOS-arm64.zip` 结尾的安装包，解压后打开「底下那仨」。应用只做了本地签名，未经 Apple 公证，系统可能阻止直接打开。也可以在自己的 Mac 上从源码构建。
 
-菜单栏里找「那仨」。桌面版背景透明，屋顶和字幕只出现在演示里。
+菜单栏里找「那仨」。桌面版背景透明，窗台、屋顶、手势和字幕只出现在演示里。
+
+### 窗边朋友
+
+- **先叫奶糖来。** 在「窗边朋友 → 奶糖 · 垂耳兔」里选「叫奶糖来」。轻点打招呼，双击玩「草莓跳跳糖」。草莓弹到一半也能把奶糖拎起来。
+- **再叫泡泡来。** 双击小海豹，看它用鼻尖顶出一颗星。它俩能各自打盹、暂停、放慢到半速。打开「鼠标穿透」后，仍能从菜单里点播动作，或选「找个空位」挪开它。
+- **想单独留一只**，选「只看奶糖」或「只看泡泡」。选「都来玩」能把两只都叫来。选「叫工友回来」恢复工友，选「送小动物回家」让它们休息。名单和位置会留到下次打开。
+
+### 工友小剧场
 
 - **连续打字十几秒**，看谁先接班。刚掏出键盘时点他一下，小心红键飞出来。
 - **打开「工友名单 → 小满 → 叫小满上场」**，双击她，再趁她刚捧起萤火虫时点一下。她有花扣工装和星灯夜班两套衣服。三人围桌时她可以在旁边独自玩，选「各自活动」后她也会参与跟打、喝咖啡等桌面联动。
@@ -26,15 +34,17 @@
 
 ## 接一块小屏
 
-可选的「口袋工地」把同一场戏同步到 ESP32 和 128×32 的单色液晶屏。桌面上大力走开，小屏上的另外两个人会继续忙。还可以接一个轻触按钮，点播「今天谁带娃」，再按一下换顶帽子。
+**只留一个小满，她也会一直在。** 菜单显示「小屏同步中」时，应用每 40 毫秒把当前名单和动作发给 ESP32。小满换装、睡着、暂停、醒来，128×32 单色屏上的她也跟着变。她可以独自待着，也能和另外三位工友、奶糖和泡泡一起出现。小屏用专门绘制的点阵表现同一动作，保留各自的节奏。[看放大的模拟屏](https://github.com/LB623/desktop-trio/releases/latest/download/desktop-trio-lcd.mp4)
+
+「收工」会清屏。通信中断时，仍在供电的屏幕会短暂保留画面，连续 1.4 秒没收到新状态才清空。重新连上就跟随当前动作。本次运行中应用会重试同一个端口，若端口名变了，请从菜单重选。
 
 目前针对原版 ESP32 和 KEYES ST7567A 模块做了离线联调，实物待验。第一次在 Mac 上运行 `python3.11 ESP32/tools/probe.py --find`，再只接主板。它会列出插入后新增的 USB 串口候选，不打开串口，也无法判断板型。
 
-按[首次接板说明](ESP32/固件说明.md#第一次接)核对芯片和容量。断电并确认[屏幕型号和电平](ESP32/固件说明.md#接线前核对电平)后再接屏。刷好本项目固件，在 Mac 菜单「口袋工地 · ESP32」里手动选择端口。串口传输角色、道具、按键和同步数据，具体范围见[串口协议](ESP32/PROTOCOL.md)。
+按[首次接板说明](ESP32/固件说明.md#第一次接)核对芯片和容量。断电并确认[屏幕型号和电平](ESP32/固件说明.md#接线前核对电平)后再接屏。从 1.28 起需要图形版本 2 的[固件源码包](https://github.com/LB623/desktop-trio/releases/latest/download/desktop-trio-esp32-keyes-source.zip)。刷好固件，在应用菜单「口袋工地 · ESP32」里手动选择端口。串口传输角色、道具、按键和同步数据，具体范围见[串口协议](ESP32/PROTOCOL.md)。
 
 如果接了外部按键，刷好固件后重新上电，看到 `USB` 就按住 1.2 秒。还没连接 Mac 应用时，小屏会自己演一遍「小满的彩蛋」。接入时，Mac 的当前画面会接手。各人的夜班装在小屏上以帽灯标记。
 
-刷好固件后，还可以[单独试小屏](ESP32/固件说明.md#在-mac-上单独试小屏)。在 Mac 上运行 `python3.11 ESP32/tools/probe.py` 只列出候选端口。选择 `--listen` 听主板回应，或用 `--demo` 点播六秒四人短片，两种方式都不会刷写固件。
+日常同步只需保持应用运行。若要[单独试小屏](ESP32/固件说明.md#在-mac-上单独试小屏)，先断开应用里选中的端口。在 Mac 上运行 `python3.11 ESP32/tools/probe.py` 只列出候选端口。选择 `--listen` 听主板回应，或用 `--demo` 点播六秒四人短片，两种方式都不会刷写固件。
 
 ## 他们能感知什么
 
@@ -61,6 +71,8 @@ bash Mac/Player/build.sh
 
 - [Mac/Player](Mac/Player) 包含 AppKit 窗口、SpriteKit 场景、角色状态和桌面信号。可从 [Stage.swift](Mac/Player/Stage.swift) 的单人动作和 [Visits.swift](Mac/Player/Visits.swift) 的多人串门读起。
 - [Mac/Art](Mac/Art) 提供基础角色、道具和互动动作的绘制脚本。试着单独重绘大力喝咖啡的两种结局。
+- [Friends.swift](Mac/Player/Friends.swift) 管理小动物动作和中断。[FriendWindows.swift](Mac/Player/FriendWindows.swift) 管理窗口、菜单和位置。构建好应用后，运行 `bash Mac/Tests/friends.sh --check` 核对名单、点击、拖拽和小屏。激活绘图环境、安装 FFmpeg 后，去掉 `--check` 可生成 66 秒双画面对照片。
+- 在完整仓库内运行 `bash ESP32/Tests/soak.sh 60`，用私有虚拟串口跑一分钟，核对 Mac 连接、固件主循环和模拟显存。省略时长会跑 61 分钟。将上一条完整对照片测试打印的输出目录作为参数传给 `bash ESP32/Tests/friend-film.sh`，可复现放大的小屏片段。测试不打开实体串口。
 - [Mac/Pocket](Mac/Pocket) 和 [ESP32](ESP32) 分别负责动作投影和小屏绘制。在 Mac 上运行 `bash ESP32/Tests/check.sh` 可用模拟总线和虚拟串口测试。构建好 Mac 版后，激活绘图环境并安装 FFmpeg，运行 `bash Mac/Tests/pocket.sh` 可离屏对照两边的画面。这些测试不连接实体板。
 - [Mac/Tests](Mac/Tests) 包含离屏测试。构建完成后，运行 `bash Mac/Tests/banks.sh` 逐像素核对原图集与应用内的图集。`bash Mac/Tests/signals.sh` 和 `bash Mac/Tests/deskcheck.sh` 分别检查模拟输入和角色反馈。`bash Mac/Tests/crew.sh --check` 检查名单、换装、暂停和离场。去掉 `--check` 可生成找人的演示，改用 `--outfits` 可生成四位工友的《换班时间》。测试结果在 `Mac/Review/过程/`。影片测试需 FFmpeg，可先执行 `source Mac/Art/.venv/bin/activate` 使用绘图环境中的 Python 依赖。
 - `bash Mac/Tests/lantern.sh` 同时检查双人接力和虚拟小屏。加 `--check` 可只测状态和中断，跳过影片。

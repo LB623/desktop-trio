@@ -6,6 +6,7 @@
 - [render.py](render.py) 按依赖顺序运行绘制脚本。每套配色在独立进程中绘制，输出到 `Art/Generated/`。动作和道具分层，用图块编号引用每一帧。
 - [icon.py](icon.py) 用原班三人的绘图代码和系统的 `iconutil` 生成应用图标。16 和 32 像素单独调整轮廓。名单和衣柜头像直接取每套造型的动作帧。
 - [hatch.py](hatch.py) 绘制「今天谁带娃」。三条路线共用前 157 帧，最后一次弹起后按选中的工友分开。在 `Mac/` 目录运行 `bash Tests/hatch.sh` 可离屏回放三种结局，检查原速、半速和选人时机。
+- [bunny.py](bunny.py) 和 [seal.py](seal.py) 分别绘制奶糖和泡泡。[friends.py](friends.py) 生成 160×204 的透明动作帧、接触阴影和拎起时的过渡。以每个可打断的姿势为起点，预绘 10 帧接到拎起动作。生成时把不同起点的同一步放在一起压缩，播放时按各自的动作路径读取。
 - [compact.py](compact.py) 逐组校验点击蒙版，将相邻姿势合并成小页，用 Brotli 无损压缩到 `Mac/Resources/`。调色板之外的颜色保留原值。独立行走时的蒙版另存，排除脚底阴影。
 - [Frames.swift](../Player/Frames.swift) 用系统 Compression 框架按需读取。正式运行无需 Python 或联网。
 
