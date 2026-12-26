@@ -28,6 +28,8 @@
 
 目前针对原版 ESP32 和 KEYES ST7567A 模块做了离线联调，实物待验。接线前请核对[主板、屏幕和电平](ESP32/固件说明.md)。Mac 菜单选「口袋工地 · ESP32」，手动选择端口。串口只传角色状态和小屏上的坐标，数据范围见[串口协议](ESP32/PROTOCOL.md)。
 
+刷好固件后，还可以[单独试小屏](ESP32/固件说明.md#在-mac-上单独试小屏)。在 Mac 上运行 `python3.11 ESP32/tools/probe.py` 只列出候选端口。选择 `--listen` 听主板回应，或用 `--demo` 点播六秒四人短片，两种方式都不会刷写固件。
+
 ## 他们能感知什么
 
 跟打只使用系统输入的累计次数，不读取按键内容。视频反应根据部分前台播放器或浏览器是否正在输出声音来推测，不采集音频、画面或网址。此功能需要 macOS 14.2 及以上，听音乐也可能触发，静音视频可能错过。
@@ -56,6 +58,7 @@ bash Mac/Player/build.sh
 - [Mac/Pocket](Mac/Pocket) 和 [ESP32](ESP32) 分别负责动作投影和小屏绘制。在 Mac 上运行 `bash ESP32/Tests/check.sh` 可用模拟总线和虚拟串口测试。构建好 Mac 版后，激活绘图环境并安装 FFmpeg，运行 `bash Mac/Tests/pocket.sh` 可离屏对照两边的画面。这些测试不连接实体板。
 - [Mac/Tests](Mac/Tests) 包含离屏测试。构建完成后，运行 `bash Mac/Tests/banks.sh` 逐像素核对原图集与应用内的图集。`bash Mac/Tests/signals.sh` 和 `bash Mac/Tests/deskcheck.sh` 分别检查模拟输入和角色反馈。`bash Mac/Tests/crew.sh --check` 检查名单、暂停和离场，去掉 `--check` 可生成找人的演示。测试结果在 `Mac/Review/过程/`。影片测试需 FFmpeg，可先执行 `source Mac/Art/.venv/bin/activate` 使用绘图环境中的 Python 依赖。
 - `bash Mac/Tests/lantern.sh` 同时检查双人接力和虚拟小屏。加 `--check` 可只测状态和中断，跳过影片。
+- `bash ESP32/Tests/probe-film.sh` 用虚拟串口连接联调工具和固件入口，生成从开机到自动清屏的演示。结果在 `ESP32/Review/过程/`。
 
 本版只做过离屏验证。真实桌面的点击穿透、全屏和双屏表现、耗电及实际帧率仍待实机验证。
 

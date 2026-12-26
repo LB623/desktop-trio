@@ -84,7 +84,8 @@ def source_package():
     # Explicit inputs keep cached dependencies, flash backups and binaries out.
     files = [ROOT.parent / "LICENSE", ROOT.parent / "ARTWORK.md"]
     files += [ROOT / name for name in (".gitignore", "platformio.ini", "build.sh",
-                                       "固件说明.md", "PROTOCOL.md", "tools/firmware.py", "tools/flash.py")]
+                                       "固件说明.md", "PROTOCOL.md", "tools/firmware.py", "tools/flash.py",
+                                       "tools/probe.py")]
     files += sorted((ROOT / "include").glob("*.h")) + sorted((ROOT / "src").glob("*.cpp"))
     output = DIST / "desktop-trio-esp32-keyes-source.zip"
     buf = io.BytesIO()
