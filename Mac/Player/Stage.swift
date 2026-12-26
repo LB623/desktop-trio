@@ -28,6 +28,7 @@ final class Stage: SKScene {
     private var pressPoint: CGPoint?
     private var moved=false
     private var tapEligible=false
+    private var cap:CGPoint?
     private var contact: (x:Int,y:Int,left:Bool,start:TimeInterval?)?
     private let glint=SKSpriteNode()
     var feedbackVisible: Bool { !glint.isHidden }
@@ -38,6 +39,7 @@ final class Stage: SKScene {
     let toy=SoloToy()
     let echoes=KeyEcho()
     let locator=Locator()
+    let sparks=Sparks()
     var neighborGap:()->CGFloat = { .infinity }
     func fits(_ key:Moment)->Bool {
         neighborGap()>=(key == .heat ? 136 : key == .type ? 92 : 106)
@@ -180,6 +182,7 @@ final class Stage: SKScene {
         addChild(locator)
         addChild(cast)
         cast.addChild(toy)
+        cast.addChild(sparks)
         echoes.position=CGPoint(x:2*Placement.pivot,y:215)
         cast.addChild(echoes)
         addChild(dream)
@@ -280,12 +283,14 @@ final class Stage: SKScene {
         arrow.alpha=boxOpacity*state.cue*max(0,1-lift/12)
         grip.position.y=204-152+lift
         grip.alpha=boxOpacity*state.cue*(state.grabbed ? 1 : 0.72)
+        sparks.update(state,skin:skin)
     }
 
     // A double click can follow a short single-tap reaction. Keep just one
     // request, and begin it after the planted frame rather than cutting a pose.
     func perform() {
         guard !gathering,skin.toy != nil,!state.dragging,!state.relocating,state.atHome else { return }
+        clearSparks()
         if playbackPaused { pause(false) }
         if toy.playing { toy.boost();return }
         state.wake()
@@ -295,6 +300,7 @@ final class Stage: SKScene {
     func sleep(delay:Int=0) {
         guard !gathering else { return }
         manualNap=true
+        clearSparks()
         echoes.clear()
         pendingToy=false
         state.requestSleep(delay:delay)
@@ -308,6 +314,7 @@ final class Stage: SKScene {
     }
     func prepareToGather() {
         echoes.clear()
+        clearSparks()
         gathering=true
         pendingToy=false
         if playbackPaused && (toy.playing || state.motion == .nap || state.motion == .wake || !state.atHome) {
@@ -335,6 +342,7 @@ final class Stage: SKScene {
     // The press is latched until a render tick, even for down/up in one frame.
     @discardableResult func press(at point: CGPoint) -> Bool {
         guard !pressed, hit(point) else { return false }
+        clearSparks()
         nextPlay=max(nextPlay,state.time+8)
         pressPoint=point
         tapEligible=state.canTap && !playbackPaused
@@ -344,6 +352,14 @@ final class Stage: SKScene {
             state.contact(at:point)
             let x=sourceColumn(point)-Int(clip.x[displayed])
             contact=(x,Int(floor(point.y*2)),state.facingLeft,nil)
+            if sparks.enabled,tapEligible,!toy.playing,!toy.recovering,!gathering,
+               skin.rig=="worker",displayed<clip.eyes.count {
+                let eye=clip.eyes[displayed]
+                let column=CGFloat(sourceColumn(point))
+                if Helmet.contains(x:column-eye[0],y:floor(point.y*2)-eye[1]) {
+                    cap=CGPoint(x:min(eye[0]+29,max(eye[0]-35,column)),y:204-eye[1]+49)
+                }
+            }
         }
         return true
     }
@@ -364,14 +380,27 @@ final class Stage: SKScene {
     func release(at point: CGPoint, cancel: Bool = false, double:Bool=false) {
         guard let start=pressPoint else { return }
         pressPoint=nil
-        if moved { state.endDrag(at:point) }
+        if moved {
+            state.endDrag(at:point)
+            if !cancel,!playbackPaused,!gathering,state.pointerEnabled,skin.rig=="worker",
+               state.motion == .pickup || state.motion == .swing { sparks.drop() }
+        }
         else if !cancel && !playbackPaused && (double || !joinVisit(self)) {
             if toy.playing { toy.boost() }
             else if double && skin.toy != nil { perform() }
-            else if tapEligible { state.tap(at:start) }
+            else if tapEligible {
+                state.tap(at:start)
+                if !double,let cap,state.motion == .tapHead { sparks.knock(cap,art:skin.art) }
+            }
         }
-        if cancel { clearContact() }
+        cap=nil
+        if cancel { clearContact();clearSparks() }
         moved=false
+    }
+
+    func clearSparks() {
+        cap=nil
+        sparks.clear()
     }
 
     private func sourceColumn(_ point: CGPoint) -> Int {
@@ -484,6 +513,7 @@ final class Stage: SKScene {
 
     func resetForRest() {
         dismissLocator()
+        clearSparks()
         manualNap=false
         echoes.clear()
         endGather()
@@ -510,7 +540,7 @@ final class Stage: SKScene {
     func pause(_ paused: Bool) {
         previousTime=nil
         if paused { echoes.clear() }
-        if paused { clearContact() }
+        if paused { clearContact();clearSparks() }
         dream.isPaused=paused
         self.playbackPaused = paused
         view?.preferredFramesPerSecond=displayRate

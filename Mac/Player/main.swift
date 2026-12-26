@@ -80,6 +80,8 @@ private final class Player: NSObject {
         super.init()
         stage.rememberPartner = { prefs.set(true,forKey:keys.memory) }
         stage.onSkinChange = { prefs.set($0,forKey:keys.skin) }
+        stage.sparks.enabled=Sparks.enabled(prefs.object(forKey:Sparks.preference) as? Bool,
+                                           reduceMotion:NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     }
 
     func enter() {
@@ -103,6 +105,7 @@ private final class Player: NSObject {
         release(cancel:true)
         stage.dismissLocator()
         stage.echoes.clear()
+        stage.clearSparks()
         active=false
         stage.endGather()
         stage.dream.clear()
@@ -437,6 +440,7 @@ private final class Player: NSObject {
     @objc private func toggleHover() {
         release()
         stage.state.setPointer(!stage.state.pointerEnabled)
+        stage.clearSparks()
         configurePointer()
         refreshMenu()
     }
@@ -598,6 +602,7 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let inputs=MacInputs()
     private let show=DeskShow()
     private let media=NSMenuItem(),heat=NSMenuItem(),surprises=NSMenuItem(),replay=NSMenuItem()
+    private let sparks=NSMenuItem()
     private var queued:Prompt?
     private var rest=WorkBreak()
     private var returning=[Player]()
@@ -702,6 +707,8 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
         add(power,"充电、低电量和充满",#selector(linked(_:)),settings)
         add(heat,"热了扇风（系统热状态）",#selector(linked(_:)),settings)
         add(surprises,"忙里偷闲，随机加戏",#selector(linked(_:)),settings)
+        add(sparks,"轻点帽子和落地特效",#selector(toggleSparks),settings)
+        sparks.toolTip="各自活动时，轻点安全帽会迸出星光，拖起后脚踩实才扬尘。"
         settings.addItem(.separator())
         add(choose,"选择来货文件夹…",#selector(linked(_:)),settings)
         add(forget,"关闭文件夹联动",#selector(linked(_:)),settings)
@@ -1196,6 +1203,15 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc private func rate() { play.slow.toggle() }
     @objc private func enable() { play.interactive.toggle(); track() }
+    @objc private func toggleSparks() {
+        guard let first=players.first else { return }
+        let enabled = !first.stage.sparks.enabled
+        prefs.set(enabled,forKey:Sparks.preference)
+        for player in players {
+            player.stage.clearSparks()
+            player.stage.sparks.enabled=enabled
+        }
+    }
     @objc private func cue(_ item:NSMenuItem) { play.gesture(item===yawn ? "aliu" : "laojiao") }
     private func workwear(_ player:Player)->Workwear? {
         Workwear(player.stage,active:player.active,table:solo ? nil:play)
@@ -1252,6 +1268,7 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
         media.state=inputs.mediaEnabled ? .on : .off
         heat.state=inputs.heatEnabled ? .on : .off
         surprises.state=show.surprises ? .on : .off
+        sparks.state=players[0].stage.sparks.enabled ? .on : .off
         replay.title=queued.map { "已点播 · "+$0.title } ?? "点播小剧场"
         replay.isEnabled = !resting && waiting==nil && grab==nil &&
             (!solo || sleepers.contains { !$0.stage.playbackPaused || allAsleep })
