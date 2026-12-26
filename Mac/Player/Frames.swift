@@ -14,6 +14,7 @@ final class Frames {
     private let index:[[Int]]
     private let pages:[[Int]]
     private let palette:[UInt32]
+    private let neighbors:Neighbors?
     private let lane:Int
     private let cache=NSCache<NSNumber,Tile>()
     private let layered:Bool
@@ -21,7 +22,7 @@ final class Frames {
     // query hundreds of points even after both caches have been evicted.
     struct Mask {
         private let width,height:Int
-        private let bits:[UInt8]
+        let bits:[UInt8] // Identical byte layout to the original bank's packed hit map.
         init(_ pixels:Data,_ w:Int,_ h:Int) {
             width=w
             height=h
@@ -94,6 +95,124 @@ final class Frames {
         return pickup ? url.appendingPathComponent("Pickup"):url
     }
 
+    // v4 shares a small, immutable prediction table across a character's
+    // banks. Its location follows the resolved classic bank, never a JSON path.
+    private final class Neighbors {
+        private static let cache:NSCache<NSURL,Neighbors> = {
+            let cache=NSCache<NSURL,Neighbors>()
+            cache.totalCostLimit=12*1024*1024
+            return cache
+        }()
+        private let palette:[UInt32]
+        private let table:[UInt16]
+        private let lanes,rows,count:Int
+
+        static func load(_ folder:URL,paired:Bool) throws -> Neighbors {
+            let base=folder.lastPathComponent=="Pickup" ? folder.deletingLastPathComponent():folder
+            let parent=base.deletingLastPathComponent()
+            let section=parent.deletingLastPathComponent()
+            let role:URL
+            if parent.lastPathComponent=="Skins" && section.deletingLastPathComponent().lastPathComponent=="Characters" {
+                role=section
+            } else if ["Toys","Events","Show","Hatch"].contains(parent.lastPathComponent) {
+                role=base
+            } else if ["Moments","Visits","Lantern"].contains(section.lastPathComponent) {
+                role=parent
+            } else { throw CocoaError(.fileReadCorruptFile) }
+            let root=role.deletingLastPathComponent().deletingLastPathComponent()
+            let url=root.appendingPathComponent("Characters").appendingPathComponent(role.lastPathComponent)
+                .appendingPathComponent("neighbors.bin").standardizedFileURL
+            let book:Neighbors
+            if let saved=cache.object(forKey:url as NSURL) {
+                book=saved
+            } else {
+                let data=try Data(contentsOf:url)
+                book=try Neighbors(data)
+                cache.setObject(book,forKey:url as NSURL,cost:data.count)
+            }
+            guard book.lanes==(paired ? 2:1) else { throw CocoaError(.fileReadCorruptFile) }
+            return book
+        }
+
+        private init(_ data:Data) throws {
+            guard data.count>=16,data.prefix(4)==Data("NBR4".utf8) else { throw CocoaError(.fileReadCorruptFile) }
+            func word(_ offset:Int) -> Int {
+                data.withUnsafeBytes { Int($0.loadUnaligned(fromByteOffset:offset,as:UInt32.self).littleEndian) }
+            }
+            lanes=word(4)
+            count=word(8)
+            rows=word(12)
+            guard (1...2).contains(lanes),(1...24352).contains(count),rows==min(8192,count) else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            let end=16+4*lanes*count
+            guard data.count==end+rows*256 else { throw CocoaError(.fileReadCorruptFile) }
+            palette=data[16..<end].withUnsafeBytes { Array($0.bindMemory(to:UInt32.self)) }
+            table=data[end...].withUnsafeBytes { Array($0.bindMemory(to:UInt16.self)) }
+        }
+
+        func decode(_ page:Data,_ start:Int,_ w:Int,_ h:Int,_ lane:Int) -> Data? {
+            let n=w*h,base=start+9
+            guard base+n<=page.count,page[start]==5 else { return nil }
+            var rgba=Data(count:4*n)
+            let valid=rgba.withUnsafeMutableBytes { output in
+                page.withUnsafeBytes { raw -> Bool in
+                    let src=raw.bindMemory(to:UInt8.self)
+                    let out=output.bindMemory(to:UInt32.self)
+                    let extended=Int(raw.loadUnaligned(fromByteOffset:start+1,as:UInt32.self).littleEndian)
+                    let rare=Int(raw.loadUnaligned(fromByteOffset:start+5,as:UInt32.self).littleEndian)
+                    var extra=base+n
+                    let bound=extra+extended,end=bound+4*lanes*rare
+                    var literal=bound
+                    guard extended+rare<=n,end<=raw.count else { return false }
+
+                    @inline(__always) func pixel(_ i:Int,_ previous:Int,_ pos:Int) -> Int {
+                        let key=Int(src[base+i])
+                        let rank:Int
+                        if key<128 {
+                            guard previous<rows else { return -1 }
+                            rank=Int(table[(previous<<7)+key])
+                        } else if key<160 {
+                            rank=key-128
+                        } else if key<255 {
+                            guard extra<bound else { return -1 }
+                            rank=32+((key-160)<<8)+Int(src[extra])
+                            extra+=1
+                        } else {
+                            guard literal+4*lanes<=end else { return -1 }
+                            out[pos]=raw.loadUnaligned(fromByteOffset:literal+lane*4,as:UInt32.self)
+                            literal+=4*lanes
+                            return 65535 // Literal pixels cannot predict a neighbour.
+                        }
+                        guard rank<count else { return -1 }
+                        out[pos]=palette[rank*lanes+lane]
+                        return rank
+                    }
+                    // Each upper pixel follows its left neighbour. The lower
+                    // pixel follows the upper one. An odd last row runs alone.
+                    for y in stride(from:0,to:h-1,by:2) {
+                        var previous=0
+                        let row=y*w
+                        for x in 0..<w {
+                            let i=row+2*x
+                            previous=pixel(i,previous,row+x)
+                            guard previous>=0,pixel(i+1,previous,row+w+x)>=0 else { return false }
+                        }
+                    }
+                    if h%2==1 {
+                        var previous=0
+                        for i in (n-w)..<n {
+                            previous=pixel(i,previous,i)
+                            guard previous>=0 else { return false }
+                        }
+                    }
+                    return extra==bound && literal==end
+                }
+            }
+            return valid ? rgba:nil
+        }
+    }
+
     init(_ folder: URL, count: Int? = nil) throws {
         layered=count==nil
         let decoder=JSONDecoder()
@@ -111,14 +230,18 @@ final class Frames {
             guard !sheet.pages.isEmpty,
                   (sheet.version==1 && sheet.palette.count==255 && sheet.lane==nil) ||
                   (sheet.version==2 && sheet.palette.count==2294 && sheet.lane==nil) ||
-                  (sheet.version==3 && sheet.palette.count==8414 && (sheet.lane==0 || sheet.lane==1)),
+                  (sheet.version==3 && sheet.palette.count==8414 && (sheet.lane==0 || sheet.lane==1)) ||
+                  (sheet.version==4 && sheet.palette.isEmpty && (lane==0 || lane==1)),
                   sheet.palette.allSatisfy({ (0..<32768).contains($0) }),
                   sheet.pages.allSatisfy({ p in
                       p.count==3 && p[0]>=0 && (1...length).contains(p[1]) &&
                       p[0]<=length-p[1] && (1...2_097_152).contains(p[2])
                   }) else { throw CocoaError(.fileReadCorruptFile) }
             sheets=sheet.pages
-            if sheet.version>=2 {
+            neighbors=sheet.version==4 ? try Neighbors.load(source,paired:sheet.lane != nil):nil
+            if sheet.version==4 {
+                palette=[]
+            } else if sheet.version>=2 {
                 // Low codes index opaque colours. Slot zero is the exact
                 // transparent bin centre and preserves its invisible RGB.
                 palette=[0x00040404]+sheet.palette.map { 0xff000000 | Self.rgb(UInt32($0)) }
@@ -126,12 +249,14 @@ final class Frames {
         } else {
             sheets=[]
             palette=[]
+            neighbors=nil
         }
+        let headerSize=sheet?.version==4 ? 9:1
         guard !blocks.isEmpty,blocks.allSatisfy({ b in
             guard b.count==4,b[0]>=0,b[1]>=0,(1...640).contains(b[2]),(1...420).contains(b[3]) else { return false }
             let n=b[2]*b[3]
             if !sheets.isEmpty {
-                return sheets.indices.contains(b[0]) && b[1]<=sheets[b[0]][2]-1-n
+                return sheets.indices.contains(b[0]) && b[1]<=sheets[b[0]][2]-headerSize-n
             }
             return b[1]>0 && b[1]<=length && b[0]<=length-b[1]-(count == nil ? (n+7)/8 : 0)
         }) else { throw CocoaError(.fileReadCorruptFile) }
@@ -235,6 +360,7 @@ final class Frames {
         let b=index[id],n=b[2]*b[3]
         if pages.isEmpty { return expand(b[0],b[1],n*4,COMPRESSION_ZLIB) }
         guard let page=load(b[0]) else { return nil }
+        if let neighbors { return neighbors.decode(page,b[1],b[2],b[3],lane) }
         let start=b[1]+1
         if page[b[1]]==0 {
             guard start+4*n<=page.count else { return nil }

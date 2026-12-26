@@ -26,7 +26,7 @@ filters=[]
 for j,(name,start,end) in enumerate(clips):
     inputs+=['-threads','2','-i',work/(name+'.mkv')]
     color=['252e47','faefd9','252e47','faefd9','252e47','faefd9'][j]
-    filters.append(f'[{j}:v]{premultiplied}trim=start_frame={start}:end_frame={end},setpts=PTS-STARTPTS[fg{j}]')
+    filters.append(f'[{j}:v]trim=start_frame={start}:end_frame={end},settb=1/60,setpts=N,{premultiplied}format=bgra[fg{j}]')
     filters.append(f'color=c=0x{color}:s=960x456:r=60[bg{j}]')
     filters.append(f'[bg{j}][fg{j}]overlay=x=2:y=18:shortest=1:alpha=premultiplied:format=rgb[o{j}]')
 filters.append(''.join(f'[o{j}]' for j in range(len(clips)))+f'concat=n={len(clips)}:v=1:a=0,format=yuv420p[v]')

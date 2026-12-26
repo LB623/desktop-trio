@@ -14,9 +14,9 @@ done
 alpha="$(python3 Tests/alpha.py)"
 ffmpeg -nostdin -v error -y -i "$work/cards.mkv" -i "$work/away.mkv" -i "$work/lift.mkv" \
 -filter_complex_threads 3 -filter_complex "
-[0:v]${alpha}trim=start_frame=0:end_frame=290,setpts=PTS-STARTPTS,crop=612:312:232:92[a];
-[1:v]${alpha}trim=start_frame=86:end_frame=494,setpts=PTS-STARTPTS,crop=844:312:0:92[b];
-[2:v]${alpha}trim=start_frame=48:end_frame=570,setpts=PTS-STARTPTS,crop=612:404:232:0[c];
+[0:v]${alpha}trim=start_frame=0:end_frame=290,settb=1/60,setpts=N,crop=612:312:232:92[a];
+[1:v]${alpha}trim=start_frame=86:end_frame=494,settb=1/60,setpts=N,crop=844:312:0:92[b];
+[2:v]${alpha}trim=start_frame=48:end_frame=570,settb=1/60,setpts=N,crop=612:404:232:0[c];
 color=c=0x272D45:s=924x446:r=60[bg0];
 color=c=0xFAEFD9:s=924x446:r=60[bg1];
 color=c=0x272D45:s=924x446:r=60[bg2];

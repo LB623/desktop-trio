@@ -1,7 +1,7 @@
 import Foundation
 
-// Use the shipping decoder for both versions. No window, event source or
-// texture upload is needed to compare every texel, including transparent RGB.
+// Compare every texel (including invisible RGB) and every packed hit bit
+// through the shipping decoder. No window or event source is needed.
 @main private enum BankChecks {
     static func main() throws {
         let original=URL(fileURLWithPath:CommandLine.arguments[1],isDirectory:true)
@@ -12,7 +12,7 @@ import Foundation
             path==basename || path.hasSuffix("/"+basename)
         }
         let banks=files.filter { named($0,"poses.bin") }
-        var sprites=0,pixels=0,probes=0,random=0,metadata=0
+        var sprites=0,pixels=0,masks=0,maskBits=0,probes=0,random=0,metadata=0
         for name in files where !named(name,"index.json") && !named(name,"poses.bin") && !named(name,".packed") {
             let f=original.appendingPathComponent(name)
             if f.hasDirectoryPath { continue }
@@ -32,6 +32,7 @@ import Foundation
             let order=a.appendingPathComponent("order.json")
             let count=fm.fileExists(atPath:order.path) ? try json.decode([Int].self,from:Data(contentsOf:order)).count : nil
             let raw=try Frames(a,count:count), packed=try Frames(b,count:count)
+            let originalBytes=try Data(contentsOf:a.appendingPathComponent("poses.bin"),options:.alwaysMapped)
             precondition(ia.count==ib.count && raw.order==packed.order)
             precondition(fm.fileExists(atPath:b.appendingPathComponent("pages.json").path))
             for id in ib.indices.sorted(by:{ ib[$0][0]<ib[$1][0] }) {
@@ -40,6 +41,12 @@ import Foundation
                       let decoded=packed.pixels(id),decoded==source else { fatalError("\(name) #\(id) RGBA or bounds") }
                 if count==nil {
                     let mask=Frames.Mask(decoded,w,h)
+                    let start=ia[id][0]+ia[id][1],end=start+mask.bits.count
+                    guard end<=originalBytes.count,originalBytes[start..<end]==Data(mask.bits) else {
+                        fatalError("\(name) #\(id) packed hit mask")
+                    }
+                    masks+=1
+                    maskBits+=w*h
                     for (x,y) in [(0,0),(w-1,h-1),(w/2,h/2),(w/5,h/3),(id%w,id%h),(-1,0),(w,h-1),(0,h)] {
                         let expected=raw.hit(id,x,y)
                         precondition(mask.contains(x,y)==expected,
@@ -62,6 +69,7 @@ import Foundation
             print("OK",name,ib.count)
         }
         precondition(!banks.isEmpty && probes>0)
-        print("PASS",banks.count,"banks",sprites,"sprites",pixels,"pixels",metadata,"metadata files",probes,"hit probes",random,"out-of-order reads")
+        print("PASS",banks.count,"banks",sprites,"sprites",pixels,"pixels",metadata,"metadata files",
+              masks,"packed masks",maskBits,"mask bits",probes,"hit probes",random,"out-of-order reads")
     }
 }

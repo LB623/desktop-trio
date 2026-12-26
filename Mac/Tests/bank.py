@@ -1,7 +1,10 @@
 """Independent reader for the build-time RGBA and compact release formats."""
 import json
+import struct
+import sys
 import zlib
 from functools import lru_cache
+from pathlib import Path
 
 import numpy as np
 
@@ -29,6 +32,69 @@ def classic(folder):
     return role.with_name(owner)/folder.relative_to(role)
 
 
+def table_path(folder):
+    base=folder.parent if folder.name=='Pickup' else folder
+    if base.parent.name=='Skins' and base.parents[2].name=='Characters':
+        role=base.parent.parent
+    elif base.parent.name in ('Toys','Show','Hatch','Events'):
+        role=base
+    elif base.parent.parent.name in ('Moments','Visits','Lantern'):
+        role=base.parent
+    else:
+        raise ValueError(f'Unexpected character bank: {folder}')
+    return (role.parent.parent/'Characters'/role.name/'neighbors.bin').absolute()
+
+
+@lru_cache(4)
+def table(path):
+    data=path.read_bytes()
+    magic,lanes,count,rows=struct.unpack_from('<4sIII',data)
+    assert magic==b'NBR4' and lanes in (1,2) and 0<count<=24352 and rows==min(count,8192)
+    colors=np.frombuffer(data,'<u4',lanes*count,16).reshape(count,lanes)
+    matrix=np.frombuffer(data,'<u2',offset=16+4*lanes*count).reshape(rows,128)
+    return colors,matrix
+
+
+def predicted(raw,start,w,h,colors,matrix,lane):
+    tag,extra,rare=struct.unpack_from('<BII',raw,start)
+    assert tag==5
+    n=w*h
+    keys=np.frombuffer(raw,np.uint8,n,start+9)
+    direct=(keys>=128)&(keys<160)
+    extended=(keys>=160)&(keys<255)
+    literal=keys==255
+    assert extra==extended.sum() and rare==literal.sum()
+    ranks=np.full(n,65535,dtype='<u2')
+    ranks[direct]=keys[direct]-128
+    low=np.frombuffer(raw,np.uint8,extra,start+9+n)
+    ranks[extended]=32+(keys[extended].astype('<u2')-160)*256+low
+
+    # Resolve the horizontal chains together, then every lower pixel in
+    # parallel. The trailing odd row has no lower neighbours in the stream.
+    paired=(h-h%2)*w
+    upper=np.arange(0,paired,2).reshape(h//2,w)
+    if h%2:
+        upper=np.vstack((upper,np.arange(paired,n)))
+    prev=np.zeros(len(upper),dtype='<u2')
+    for column in upper.T:
+        relative=keys[column]<128
+        use=column[relative]
+        ranks[use]=matrix[prev[relative],keys[use]]
+        prev=ranks[column]
+    lower=np.arange(1,paired,2)
+    use=lower[keys[lower]<128]
+    ranks[use]=matrix[ranks[use-1],keys[use]]
+    assert np.all(ranks[~literal]<len(colors))
+    lanes=colors.shape[1]
+    values=np.empty(n,dtype='<u4')
+    values[~literal]=colors[ranks[~literal],lane]
+    values[literal]=np.frombuffer(raw,'<u4',rare*lanes,start+9+n+extra).reshape(rare,lanes)[:,lane]
+    out=np.empty((h,w),dtype='<u4')
+    out[::2]=values[upper]
+    out[1::2]=values[lower].reshape(h//2,w)
+    return out.view('u1').reshape(h,w,4)
+
+
 def reader(folder):
     index=json.loads((folder/'index.json').read_bytes())
     header=folder/'pages.json'
@@ -46,13 +112,18 @@ def reader(folder):
     import brotli
     sheet=json.loads(header.read_bytes())
     version=sheet['version']
-    assert (version,len(sheet['palette'])) in ((1,255),(2,2294),(3,8414))
+    assert (version,len(sheet['palette'])) in ((1,255),(2,2294),(3,8414),(4,0))
     assert all(0<=value<32768 for value in sheet['palette'])
     palette=np.array(sheet['palette']+[0],dtype='<u2')
-    lane=sheet['lane'] if version==3 else 0
+    assert version!=3 or 'lane' in sheet
+    assert version>=3 or 'lane' not in sheet
+    lane=sheet.get('lane',0)
     assert lane in (0,1)
     source=classic(folder) if lane else folder
     buf=(source/'poses.bin').read_bytes()
+    if version==4:
+        colors,matrix=table(table_path(source))
+        assert colors.shape[1]==(2 if 'lane' in sheet else 1)
 
     @lru_cache(8)
     def page(p):
@@ -87,6 +158,8 @@ def reader(folder):
         p,start,w,h=index[i]
         raw=page(p)
         n=w*h
+        if version==4:
+            return predicted(raw,start,w,h,colors,matrix,lane)
         if raw[start]==0:
             return np.frombuffer(raw,np.uint8,4*n,start+1).reshape(h,w,4)
         if version==3 and raw[start]==4:
@@ -109,3 +182,17 @@ def reader(folder):
             return rgba.reshape(h//2,w,2,4).transpose(0,2,1,3).reshape(h,w,4)
         return rgba.reshape(h,w,4)
     return decode
+
+
+if __name__=='__main__':
+    original,release=map(Path,sys.argv[1:])
+    checked=0
+    for file in sorted(original.rglob('poses.bin')):
+        bank=file.parent.relative_to(original)
+        count=len(json.loads((file.parent/'index.json').read_bytes()))
+        raw,packed=reader(file.parent),reader(release/bank)
+        for i in sorted({0,count//2,count-1}):
+            assert np.array_equal(raw(i),packed(i)),(bank,i)
+            checked+=1
+    assert checked
+    print('PASS independent Python decoder',checked,'RGBA samples')

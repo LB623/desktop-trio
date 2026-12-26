@@ -11,6 +11,7 @@ import zlib
 import brotli
 import numpy as np
 from archive import dump
+import neighbors
 
 # A page fits a handful of neighbouring full-size characters. No full bank
 # needs to be expanded to answer a single click or draw one pose.
@@ -119,7 +120,7 @@ def palette_for(banks,slots):
     return palette,find
 
 
-def encode(source, target, quality=6, partner=None):
+def encode(source, target, quality=6, partner=None, book=None):
     sources,targets = (source,),(target,)
     if partner:
         sources += (partner[0],)
@@ -127,8 +128,15 @@ def encode(source, target, quality=6, partner=None):
     banks = [Original(folder) for folder in sources]
     blocks = banks[0].blocks
     version,direct = (3,222) if partner else (2,246)
-    slots = direct+(254-direct)*256
-    palette,lookup = palette_for(banks,slots)
+    if book:
+        predict = neighbors.encoder(*book)
+        version = 4
+    else:
+        slots = direct+(254-direct)*256
+        palette,lookup = palette_for(banks,slots)
+    # Sequential motion prefetches the next page. Keep smaller pages for
+    # pickups, which can jump to any pose on a pointer event.
+    limit = 2*PAGE if book and source.name!='Pickup' else PAGE
 
     def indexed(planes,w,h):
         # Pair adjacent rows in column order to keep repeated 2x2 details
@@ -179,7 +187,9 @@ def encode(source, target, quality=6, partner=None):
             _,_,w,h = blocks[i]
             # ink.render centres each five-bit colour bin. Preserve arbitrary
             # RGBA composites verbatim, once if both outfits use the same art.
-            if all(np.all((pixels & 0x070707)==0x040404) for pixels in planes):
+            if book:
+                tile = predict(planes,w,h)
+            elif all(np.all((pixels & 0x070707)==0x040404) for pixels in planes):
                 tile = indexed(planes,w,h)
             elif partner and not np.array_equal(*planes):
                 tile = b'\4'+planes[0].tobytes()+planes[1].tobytes()
@@ -187,10 +197,10 @@ def encode(source, target, quality=6, partner=None):
                 tile = b'\0'+planes[0].tobytes()
             # A paired page expands more bytes per pose. Charge it a higher
             # pixel budget to bound the latency of a cold, random pickup.
-            cost = max(len(tile),version*w*h+1)
-            if len(tile)>PAGE:
+            cost = max(len(tile),(3 if partner else 2)*w*h+1)
+            if len(tile)>limit:
                 raise ValueError(f'Tile exceeds the page limit: {source} {i}')
-            if budget+cost > PAGE:
+            if budget+cost > limit:
                 flush()
                 budget = 0
             entries[i] = [len(pages),len(page),w,h]
@@ -203,24 +213,80 @@ def encode(source, target, quality=6, partner=None):
             # Keep the derived path in the build tree when changing modes.
             # The signed application can omit this empty placeholder.
             (folder/'poses.bin').write_bytes(b'')
-        colors = (palette>>(lane*15)) & 32767
-        sheet = dict(version=version,palette=colors.tolist(),pages=pages)
+        colors = [] if book else ((palette>>(lane*15)) & 32767).tolist()
+        sheet = dict(version=version,palette=colors,pages=pages)
         if partner:
             sheet['lane'] = lane
         dump(folder/'index.json',entries)
         dump(folder/'pages.json',sheet)
 
 
-def pack(job):
-    group,quality = job
+def fingerprint(group,quality):
     # A changed costume invalidates both lanes of a shared page.
     digest = hashlib.sha256(Path(__file__).read_bytes())
+    if quality==10:
+        digest.update(Path(neighbors.__file__).read_bytes())
     digest.update(bytes([quality,len(group)]))
     for source,_ in group:
         for name in ('poses.bin','index.json','tracks.json','order.json'):
             if (source/name).is_file():
                 with (source/name).open('rb') as stream:
                     digest.update(hashlib.file_digest(stream,'sha256').digest())
+    return digest.digest()
+
+
+def color_books(source,target,groups,hashes):
+    # Only character banks with matching layouts share a table. A missing
+    # companion or mismatched rig keeps the two independent v2 banks.
+    outfits = {folder for pair in partners(source) for folder in pair}
+    by_role = {}
+    for folder,group in groups.items():
+        parts = folder.relative_to(source).parts
+        if len(parts)<2 or parts[0] not in ('Characters','Toys','Moments','Visits','Lantern','Show','Events','Hatch'):
+            continue
+        if len(group)==1 and folder in outfits:
+            continue
+        role = parts[1]
+        if (source/'Characters'/role/'character.json').is_file():
+            by_role.setdefault(role,[]).append(folder)
+
+    def samples(folders):
+        for folder in folders:
+            banks = [Original(src) for src,_ in groups[folder]]
+            count = len(banks[0].blocks)
+            for i in np.linspace(0,count-1,min(48,count),dtype=int):
+                _,_,w,h = banks[0].blocks[i]
+                yield neighbors.join([bank.read(i) for bank in banks],w,h)
+
+    books = {}
+    for role,folders in by_role.items():
+        lanes = max(len(groups[f]) for f in folders)
+        folders = [f for f in folders if len(groups[f])==lanes]
+        path = target/'Characters'/role/'neighbors.bin'
+        stamp = path.with_name('.packed')
+        digest = hashlib.sha256(Path(neighbors.__file__).read_bytes())
+        for folder in folders:
+            digest.update(hashes[folder])
+        signature = digest.hexdigest()
+        old = path.read_bytes() if path.is_file() else b''
+        checksum = hashlib.sha256(old).digest()
+        if not old or not stamp.is_file() or stamp.read_text()!=signature+checksum.hex():
+            raw = neighbors.train(lambda: samples(folders),lanes)
+            checksum = hashlib.sha256(raw).digest()
+            if raw!=old:
+                path.write_bytes(raw)
+            stamp.write_text(signature+checksum.hex())
+        # A change outside the samples does not invalidate other banks.
+        for folder in folders:
+            books[folder] = path,checksum
+    return books
+
+
+def pack(job):
+    group,quality,key,book = job
+    digest = hashlib.sha256(key)
+    if book:
+        digest.update(book[1])
     def current(target,lane):
         stamp = target/'.packed'
         return (stamp.is_file() and stamp.read_text()==digest.hexdigest() and
@@ -232,7 +298,7 @@ def pack(job):
     # cause a partial output to be accepted on the next build.
     for _,target in group:
         (target/'.packed').write_text('')
-    encode(*group[0],quality,group[1] if len(group)==2 else None)
+    encode(*group[0],quality,group[1] if len(group)==2 else None,book)
     for _,target in group:
         (target/'.packed').write_text(digest.hexdigest())
         print('Packed',target,flush=True)
@@ -250,8 +316,10 @@ def compact(source,target,release=False):
         for classic,night in partners(source):
             if classic in groups and night in groups and compatible(classic,night):
                 groups[classic].extend(groups.pop(night))
-    jobs = [(group,quality) for group in groups.values()]
-    with ProcessPoolExecutor(max_workers=min(6,os.cpu_count() or 2)) as pool:
+    hashes = {folder:fingerprint(group,quality) for folder,group in groups.items()}
+    books = color_books(source,target,groups,hashes) if release else {}
+    jobs = [(group,quality,hashes[f],books.get(f)) for f,group in groups.items()]
+    with ProcessPoolExecutor(max_workers=min(3 if release else 6,os.cpu_count() or 2)) as pool:
         list(pool.map(pack,jobs))
 
 

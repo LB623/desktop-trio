@@ -12,7 +12,7 @@ ready() {
     # the secondary lane can have an empty poses.bin placeholder.
     local header="${1%/*}/pages.json"
     [[ "$1" == */poses.bin && -f "$1" && -s "$header" ]] &&
-        [[ "$(plutil -extract version raw -o - "$header")" == 3 &&
+        [[ "$(plutil -extract version raw -o - "$header")" == [34] &&
            "$(plutil -extract lane raw -o - "$header")" == 1 ]]
 }
 
@@ -31,6 +31,13 @@ for file in Hatch/{dali,night,aliu,laojiao,props}/{tracks.json,poses.bin,index.j
     Characters/xiaoman/{character,behavior}.json \
     {Toys/{xiaoman,star},Moments/{xiaoman,star}/{type,cinema,cell,heat,coffee}}/{tracks.json,timing.json,poses.bin,index.json,Pickup/tracks.json,Pickup/poses.bin,Pickup/index.json}; do
     ready "$assets/$file" || { echo "缺少资源 $assets/$file" >&2; exit 1; }
+done
+for person in "$assets"/Characters/*; do
+    header="$person/Skins/classic/pages.json"
+    if [[ -s "$header" && "$(plutil -extract version raw -o - "$header")" == 4 && ! -s "$person/neighbors.bin" ]]; then
+        echo "缺少角色色表 $person/neighbors.bin" >&2
+        exit 1
+    fi
 done
 if ! test -s "$assets/AppIcon.icns"; then
     echo "缺少应用图标，请在 Mac 目录运行 Art/.venv/bin/python Art/icon.py Resources/AppIcon.icns" >&2
@@ -52,8 +59,8 @@ cat >"$contents/Info.plist" <<'PLIST'
     <key>CFBundleExecutable</key><string>VisitLive</string>
     <key>CFBundleIconFile</key><string>AppIcon.icns</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleVersion</key><string>22</string>
-    <key>CFBundleShortVersionString</key><string>1.22</string>
+    <key>CFBundleVersion</key><string>23</string>
+    <key>CFBundleShortVersionString</key><string>1.23</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
