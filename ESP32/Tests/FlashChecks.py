@@ -19,6 +19,8 @@ import flash
 
 PORT = "/dev/virtual-offline-only"
 PROGRAM = ["--port", PORT, "--confirm", "ESP32"]
+INSPECT = ["--port", PORT, "--inspect"]
+BACKUP = ["--port", PORT, "--backup-only"]
 ORIGINAL = bytes(range(256)) * 16384
 OFFSETS = [0x1000, 0x8000, 0xe000, 0x10000]
 
@@ -105,13 +107,24 @@ class Board:
         assert self.IS_STUB and baud == 460800
 
     def flash_id(self):
+        if self.case == "unknown":
+            return 0
         return 0x170000 if self.case == "size" else 0x160000
 
     def flash_set_parameters(self, size):
-        assert size == len(ORIGINAL) and self.case != "size"
+        assert size == len(ORIGINAL) and self.case not in ("inspect", "size", "unknown")
 
-    def read_flash(self, address, size):
+    def read_flash(self, address, size, progress_fn=None):
         self.reads.append((address, size))
+        if address == 0:
+            assert progress_fn and size == len(ORIGINAL)
+            for n in range(0, size+1, 4096):
+                progress_fn(n, size)
+                if self.case == "lost" and n == size//2:
+                    raise Unplugged("lost connection during backup")
+            progress_fn(size, size)
+        else:
+            assert progress_fn is None
         data = bytes(self.memory[address:address+size])
         if self.case == "short" and not address:
             return data[:-1]
@@ -152,7 +165,10 @@ class Board:
         assert not reboot
 
     def hard_reset(self):
-        assert self.reads[1:] == RANGES and self.case == "ok"
+        if self.case in ("inspect", "backup"):
+            assert not self.writes and len(self.reads) == int(self.case == "backup")
+        else:
+            assert self.reads[1:] == RANGES and self.case == "ok"
         self.resets += 1
 
 
@@ -169,7 +185,7 @@ def load_tool(directory):
     if not directory:
         firmware.validate = lambda images: None  # Third-party partition parser unavailable.
         return SimpleNamespace(__version__="4.9.fake", write_flash=write_fake,
-                               detect_flash_size=lambda b: "4MB" if b.flash_id() == 0x160000 else "8MB")
+                               detect_flash_size=lambda b: {0x160000:"4MB", 0x170000:"8MB"}.get(b.flash_id()))
     # No pyserial import, enumeration or transport. Only use esptool's codec,
     # size detection and writer, with our own detect_chip in both modes.
     serial = sys.modules["serial"] = ModuleType("serial", "offline")
@@ -209,7 +225,26 @@ def check(work, tool):
                 assert error is None, (case, log.getvalue())
         assert board.opens == int(case not in ("reject", "checksum", "verify"))
         assert board.closes == board.opens - int(case == "identify")
-        assert board.resets == int(case == "ok")
+        assert board.resets == int(case in ("ok", "inspect", "backup"))
+        result = log.getvalue()
+        if args in (INSPECT, BACKUP) and error:
+            assert "本次操作未写入 Flash" in result and "重新上电" in result
+        complete = case in ("ok", "backup", "unplug", "corrupt")
+        assert ("备份校验 100%" in result) == complete, (case, result)
+        steps = [int(line.split()[1][:-1]) for line in result.splitlines() if line.startswith("备份读取 ")]
+        if board.reads:
+            assert steps == list(range(10, 60 if case == "lost" else 100, 10)), steps
+            assert " / 4096 KiB" in result
+        else:
+            assert not steps
+        if case == "inspect":
+            assert "原版 ESP32 · 4 MiB Flash" in result and not (flash.ROOT / ".backups").exists()
+        if case == "backup":
+            saved, = flash.ROOT.glob(".backups/*.bin")
+            assert saved.read_bytes() == ORIGINAL and not board.writes
+            assert saved.with_suffix(".bin.sha256").read_text() == firmware.checksum(saved.name, ORIGINAL)
+            assert board.memory == ORIGINAL and "未写入 Flash" in result
+            return
         if case in ("unplug", "corrupt", "ok"):
             assert board.WRITE_FLASH_ATTEMPTS == 1
             assert board.writes == (RANGES[:2] if case == "unplug" else RANGES)
@@ -222,14 +257,23 @@ def check(work, tool):
                 assert "保留原备份" in log.getvalue()
         else:
             assert not board.writes and board.memory == ORIGINAL
-            assert board.reads == ([(0, len(ORIGINAL))] if case in ("short", "disk") else [])
+            assert board.reads == ([(0, len(ORIGINAL))] if case in ("short", "disk", "lost") else [])
             assert len(list(flash.ROOT.glob(".backups/*.bin"))) == int(case == "disk")
             assert not list(flash.ROOT.glob(".backups/*.sha256"))
 
-    for args in ([], PROGRAM[:2], PROGRAM[2:], [*PROGRAM, "--verify"],
+    for args in ([], PROGRAM[:2], PROGRAM[2:], [*PROGRAM, "--verify"], ["--verify", *PROGRAM[:2]],
+                 ["--backup-only"], ["--inspect"], [*INSPECT, "--backup-only"], [*INSPECT, "--verify"],
+                 [*PROGRAM, "--inspect"], [*PROGRAM, "--backup-only"], [*PROGRAM[:2], "--ins"],
                  [*PROGRAM[:3], "wrong"], ["--port", "not-a-device", *PROGRAM[2:]]):
         run("reject", args, SystemExit, "2")
     run("checksum", error=ValueError, message="SHA-256")
+    # Neither read-only command requires working images or a valid manifest.
+    run("inspect", INSPECT)
+    run("backup", BACKUP)
+    run("lost", BACKUP, Unplugged, "lost connection")
+    run("unknown", INSPECT, ValueError, "未知")
+    run("size", INSPECT, ValueError, "8MB")
+    run("chip", INSPECT, ValueError, "ESP32-S3")
     manifest.write_text("".join(firmware.checksum(name, data) for name, data in IMAGES.items()))
     run("verify", ["--verify"])
     run("identify", error=Unplugged, message="no chip")
@@ -245,9 +289,31 @@ def check(work, tool):
 
     with patch.object(Path, "read_bytes", damaged_backup):
         run("disk", error=ValueError, message="备份文件回读不一致")
+    # Exercise a timestamp collision with both an existing backup and a
+    # checksum left alone. Neither case may overwrite the existing file.
+    fixed=flash.datetime(2026, 1, 2, 3, 4, 5, tzinfo=flash.timezone.utc)
+    with patch.object(flash, "datetime", SimpleNamespace(now=lambda tz: fixed)):
+        for suffix in (".bin", ".bin.sha256"):
+            flash.ROOT = work / ("exists"+suffix)
+            directory = flash.ROOT / ".backups"
+            directory.mkdir(parents=True)
+            kept = directory / ("esp32-20260102T030405000000Z"+suffix)
+            kept.write_bytes(b"keep")
+            board = Board("exists")
+            tool.detect_chip = board.detect
+            log = io.StringIO()
+            with redirect_stdout(log):
+                try:
+                    flash.connect(tool, PORT, inspect=False, images=IMAGES)
+                except FileExistsError:
+                    pass
+                else:
+                    raise AssertionError("existing backup accepted")
+            assert kept.read_bytes()==b"keep" and not board.writes and board.memory==ORIGINAL
+            assert "100%" not in log.getvalue() and board.closes==1
     run("unplug", error=Unplugged, message="lost board")
     run("ok")
-    print(f"PASS {tool.__version__} offline CLI, reject, checksum, verify, chip/security/size, "
+    print(f"PASS {tool.__version__} offline CLI, reject, checksum, verify, inspect, backup-only, progress, chip/security/size, "
           "short and corrupt backups, disconnect without retry, corrupt readback, "
           "0x1000/0x8000/0xe000/0x10000 and reset")
 

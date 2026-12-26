@@ -2,6 +2,7 @@
 #include <Wire.h>
 #include "Display.h"
 #include "Link.h"
+#include "Standalone.h"
 
 using namespace pocket;
 namespace {
@@ -11,6 +12,11 @@ uint8_t pixels[BufferSize];
 uint8_t screen = 0, presses = 0;
 uint32_t lastProbe = 0, lastBeat = 0, lastPaint = 0, edgeAt = 0;
 bool rawButton = false, pressed = false, pairedOnce = false;
+bool busReady = false;
+enum class Startup { Idle, Holding, Inverted, Playing };
+Startup startup = Startup::Idle;
+uint32_t modeAt = 0;
+constexpr uint32_t HoldMillis = 1200;
 
 void sendStatus(uint32_t now) {
     char line[40];
@@ -30,14 +36,62 @@ void identify(uint32_t now) {
 
 void checkScreen(uint32_t now) {
     lastProbe = now;
+    if (!busReady) {
+        busReady = Wire.begin(Sda,Scl,400000);
+        if (!busReady) { screen=2; return; }
+        Wire.setTimeOut(20);
+    }
     const uint8_t result = lcd.probe();
     if (result) screen = (result==2 ? 0 : 2);
     else if (screen!=1) screen = lcd.begin([](uint32_t ms){ delay(ms); }) ? 1 : 2;
 }
 
-// Corner marks and USB before the first link make orientation and missing
-// columns visible without a laptop. A held test button inverts this card.
-void testCard(bool update) {
+// A press belongs to the mode where it started. In particular, holding a
+// key across a handshake or the end of the local show cannot queue a tap.
+bool button(uint32_t now) {
+    static bool local = false;
+    static uint32_t session = 0;
+    const bool available = !pairedOnce && !linkState.updateNeeded() && screen==1;
+    if (!available) startup=Startup::Idle;
+    const bool down = digitalRead(Button)==LOW;
+    // Include the exact release edge in the hold duration. A brief rebound
+    // after a shorter press must never extend it through the threshold.
+    const bool held = rawButton && now-edgeAt>=30;
+    if (down!=rawButton) {
+        rawButton=down;
+        edgeAt=now;
+        if (down) {
+            local=available && startup!=Startup::Playing;
+            session=(linkState.sample(now).flags & Hidden) ? 0 : linkState.session();
+        }
+    }
+    if (pressed!=down && now-edgeAt>=30) {
+        pressed=down;
+        if (pressed && session && session==linkState.session() && !(linkState.sample(now).flags & Hidden)) {
+            ++presses;
+            return true;
+        }
+        if (pressed && local && available) {
+            startup=Startup::Holding;
+            modeAt=edgeAt;
+        } else if (!pressed && startup==Startup::Holding) {
+            startup=Startup::Inverted;
+            modeAt=now;
+        }
+    }
+    const uint32_t elapsed=now-modeAt;
+    if (startup==Startup::Holding && held && elapsed>=HoldMillis) {
+        startup=Startup::Playing;
+        modeAt=now;
+    } else if ((startup==Startup::Inverted && elapsed>=300) ||
+               (startup==Startup::Playing && elapsed>=ShowMillis)) {
+        startup=Startup::Idle;
+    }
+    return false;
+}
+
+// Corner marks and USB make orientation and missing columns visible.
+void testCard(bool update,uint32_t elapsed) {
     const uint8_t usb[] = {63,64,64,64,63,0,38,73,73,73,50,0,127,73,73,73,54};
     const uint8_t upd[] = {63,64,64,64,63,0,127,9,9,9,6,0,127,65,65,34,28};
     const uint8_t *text = update ? upd : usb;
@@ -55,7 +109,13 @@ void testCard(bool update) {
         pixels[x] |= x==0 || x==Width-1 ? 0x3f : (x<9 || x>=Width-9);
         pixels[3*Width+x] |= x==0 || x==Width-1 ? 0xfc : (x<9 || x>=Width-9 ? 0x80 : 0);
     }
-    if (pressed && !update) for (uint8_t &p:pixels) p = ~p;
+    if (startup==Startup::Holding) {
+        const int fill=elapsed>=HoldMillis ? 48 : int(elapsed*48/HoldMillis);
+        for (int x=0; x<50; ++x)
+            pixels[3*Width+39+x] |= (x==0 || x==49 || x<=fill) ? 0x3c : 0x24;
+    } else if (startup==Startup::Inverted) {
+        for (uint8_t &p:pixels) p = ~p;
+    }
 }
 }  // namespace
 
@@ -63,8 +123,6 @@ void setup() {
     pinMode(Button,INPUT_PULLUP);
     Serial.setRxBufferSize(1024);
     Serial.begin(115200);
-    Wire.begin(Sda,Scl,400000);
-    Wire.setTimeOut(20);
     delay(20);
     checkScreen(millis());
     identify(millis());
@@ -72,29 +130,35 @@ void setup() {
 
 void loop() {
     uint32_t now = millis();
-    if (linkState.expired(now)) identify(now);
+    bool repaint=linkState.expired(now);
+    if (repaint) identify(now);
     const bool wasConnected = linkState.session()!=0;
+    const bool update = linkState.updateNeeded();
+    bool accepted=false;
     // Bound each pass so a busy serial port cannot starve the display.
     for (int i=0; i<512 && Serial.available(); ++i)
-        if (linkState.receive(char(Serial.read()),now)) pairedOnce = true;
-    bool report = !wasConnected && linkState.session();
-    const bool down = digitalRead(Button)==LOW;
-    if (down!=rawButton) { rawButton=down; edgeAt=now; }
-    if (pressed!=down && now-edgeAt>=30) {
-        pressed=down;
-        if (pressed && linkState.session() && !(linkState.sample(now).flags & Hidden)) {
-            ++presses;
-            report=true;
-        }
+        if (linkState.receive(char(Serial.read()),now)) accepted=true;
+    if (accepted) {
+        static bool hidden=false;
+        bool next=(linkState.sample(now).flags & Hidden)!=0;
+        repaint |= !wasConnected || hidden!=next;
+        hidden=next;
+        pairedOnce=true;
     }
+    repaint |= update!=linkState.updateNeeded();
+    bool report = !wasConnected && linkState.session();
     if (now-lastProbe>=1500) {
         uint8_t before = screen;
         checkScreen(now);
         report |= before!=screen;
     }
-    if (screen==1 && now-lastPaint>=40) {
+    const bool playing=startup==Startup::Playing;
+    report |= button(now);
+    repaint |= playing!=(startup==Startup::Playing);
+    if (screen==1 && (repaint || now-lastPaint>=40)) {
         lastPaint=now;
-        if (linkState.updateNeeded() || !pairedOnce) testCard(linkState.updateNeeded());
+        if (startup==Startup::Playing) render(standalone(now-modeAt),pixels);
+        else if (linkState.updateNeeded() || !pairedOnce) testCard(linkState.updateNeeded(),now-modeAt);
         else render(linkState.sample(now),pixels);
         if (!lcd.show(pixels)) { screen=2; report=true; }
     }

@@ -35,11 +35,38 @@ static std::string edit(std::string s,int offset,int value) {
     return s;
 }
 
+// Record commands together with the number of successful data transfers.
+// Software waits are separate from I2C transmission time.
+static std::vector<int> startup;
+struct BootBus : VirtualBus {
+    int failAt=-1, transfers=0;
+    int endTransmission() {
+        if (++transfers==failAt) return 3;
+        if (count==2 && bytes[0]==0) startup.push_back(bytes[1]+256*uploads);
+        return VirtualBus::endTransmission();
+    }
+};
+
 static void checkDisplay(Snapshot show) {
-    VirtualBus bus;
-    Display<VirtualBus> lcd(bus);
-    assert(lcd.probe()==0 && lcd.begin([](uint32_t){}));
-    assert(bus.uploads==8);
+    BootBus bus;
+    Display<BootBus> lcd(bus);
+    auto wait=[](uint32_t ms) { startup.push_back(-int(ms)); };
+    const std::vector<int> expected={-10,0xe2,-10,0xa3,0xa0,0xc8,0x22,0x81,0x30,0x2c,0x2e,0x2f,
+        0x8ff,0x872,0x8fe,0x8d6,0x890,0x89d,0x8af,0x840};
+    memset(bus.ram,0xff,sizeof bus.ram);
+    assert(lcd.probe()==0 && lcd.begin(wait));
+    assert(startup==expected && bus.uploads==16);
+    for (uint8_t b:bus.ram) assert(b==0);
+    const int writes=bus.transfers-1;
+    for (int i=1; i<=writes; ++i) {
+        BootBus bad;
+        Display<BootBus> retry(bad);
+        bad.failAt=i;
+        assert(!retry.begin(wait) && bad.transfers==i);
+        bad.uploads=0;
+        startup.clear();
+        assert(retry.begin(wait) && startup==expected && bad.uploads==16);
+    }
     uint8_t screen[BufferSize];
     for (unsigned n=0; n<169; ++n) {
         show.frame=n;

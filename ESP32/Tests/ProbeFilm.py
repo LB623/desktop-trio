@@ -63,8 +63,9 @@ def capture(exe, out):
         assert "@H" not in message and "@S" not in message
     assert 135 <= visible <= 150 and hidden == 2 and clicks == 2 and acknowledgements == visible + 2
     assert len(screens) == 260
-    assert screens[0] == screens[25] == screens[50] and screens[0][0] == 0x3f
-    assert screens[34] == bytes(c ^ 255 for c in screens[0])
+    assert screens[0] == screens[25] == screens[56] and screens[0][0] == 0x3f
+    inverse = bytes(c ^ 255 for c in screens[0])
+    assert inverse not in screens[:45] and screens[49] == inverse
     assert all(map(any, screens[68:210])) and not any(map(any, screens[220:]))
     assert len(set(screens[68:210])) >= 70
     (out / "lcd.bin").write_bytes(b"".join(screens))

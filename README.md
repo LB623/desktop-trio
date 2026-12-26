@@ -27,7 +27,9 @@
 
 可选的「口袋工地」把同一场戏同步到 ESP32 和 128×32 的单色液晶屏。桌面上大力走开，小屏上的另外两个人会继续忙。还可以接一个轻触按钮，点播「今天谁带娃」，再按一下换顶帽子。
 
-目前针对原版 ESP32 和 KEYES ST7567A 模块做了离线联调，实物待验。接线前请核对[主板、屏幕和电平](ESP32/固件说明.md)。Mac 菜单选「口袋工地 · ESP32」，手动选择端口。串口只传角色状态和小屏上的坐标，数据范围见[串口协议](ESP32/PROTOCOL.md)。
+目前针对原版 ESP32 和 KEYES ST7567A 模块做了离线联调，实物待验。第一次先只接主板，[核对芯片与容量](ESP32/固件说明.md#只接主板检查型号和容量)，断电并确认[屏幕型号和电平](ESP32/固件说明.md#接线前核对电平)后再接屏。Mac 菜单选「口袋工地 · ESP32」，手动选择端口。串口只传角色状态和小屏上的坐标，数据范围见[串口协议](ESP32/PROTOCOL.md)。
+
+如果接了外部按键，刷好固件后重新上电，看到 `USB` 就按住 1.2 秒。还没连接 Mac 应用时，小屏会自己演一遍「小满的彩蛋」。接入时，Mac 的当前画面会接手。各人的夜班装在小屏上以帽灯标记。
 
 刷好固件后，还可以[单独试小屏](ESP32/固件说明.md#在-mac-上单独试小屏)。在 Mac 上运行 `python3.11 ESP32/tools/probe.py` 只列出候选端口。选择 `--listen` 听主板回应，或用 `--demo` 点播六秒四人短片，两种方式都不会刷写固件。
 
@@ -59,7 +61,7 @@ bash Mac/Player/build.sh
 - [Mac/Pocket](Mac/Pocket) 和 [ESP32](ESP32) 分别负责动作投影和小屏绘制。在 Mac 上运行 `bash ESP32/Tests/check.sh` 可用模拟总线和虚拟串口测试。构建好 Mac 版后，激活绘图环境并安装 FFmpeg，运行 `bash Mac/Tests/pocket.sh` 可离屏对照两边的画面。这些测试不连接实体板。
 - [Mac/Tests](Mac/Tests) 包含离屏测试。构建完成后，运行 `bash Mac/Tests/banks.sh` 逐像素核对原图集与应用内的图集。`bash Mac/Tests/signals.sh` 和 `bash Mac/Tests/deskcheck.sh` 分别检查模拟输入和角色反馈。`bash Mac/Tests/crew.sh --check` 检查名单、换装、暂停和离场。去掉 `--check` 可生成找人的演示，改用 `--outfits` 可生成四位工友的《换班时间》。测试结果在 `Mac/Review/过程/`。影片测试需 FFmpeg，可先执行 `source Mac/Art/.venv/bin/activate` 使用绘图环境中的 Python 依赖。
 - `bash Mac/Tests/lantern.sh` 同时检查双人接力和虚拟小屏。加 `--check` 可只测状态和中断，跳过影片。
-- `bash ESP32/Tests/probe-film.sh` 用虚拟串口连接联调工具和固件入口，生成从开机到自动清屏的演示。结果在 `ESP32/Review/过程/`。
+- `bash ESP32/Tests/probe-film.sh` 用虚拟串口连接联调工具和固件入口，生成从开机到自动清屏的演示。加上 `--standalone` 可用模拟按键重现《小满的彩蛋》、Mac 中途接入和断连清屏。结果在 `ESP32/Review/过程/`。
 - `bash Mac/Tests/launch.sh` 测量从加载角色到离屏首帧的时间，再演练 30 秒换衣和拖拽。传入另一份兼容的 `Player` 源码目录可交替比较两个版本，每版 6 次，逐帧核对图像和触点。两版共用当前素材，如旧版需要原来的图集，用第二个参数指定旧版 `.app` 的路径。该测试不会打开应用窗口。
 
 本版只做过离屏验证。真实桌面的点击穿透、全屏和双屏表现、耗电及实际帧率仍待实机验证。

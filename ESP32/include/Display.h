@@ -20,6 +20,11 @@ template<class Bus> class Display {
         return bus.endTransmission()==0 && sent;
     }
     bool command(uint8_t cmd) { return send(0,&cmd,1); }
+    bool clearPages() {
+        ready = false;
+        memset(previous,0,sizeof previous);
+        return show(previous);
+    }
 public:
     explicit Display(Bus &b):bus(b) {}
 
@@ -30,20 +35,17 @@ public:
 
     bool begin(void (*waitMs)(uint32_t)) {
         ready = false;
+        // Match KEYES project 17 on every initialization, including a
+        // reconnect. Clear DDRAM before display-on and again after it.
+        waitMs(10);
         if (!command(0xe2)) return false;
         waitMs(10);
-        const uint8_t bias[] = {0xa3,0xa0,0xc8,0x22,0x81,0x30};
-        for (uint8_t cmd:bias) if (!command(cmd)) return false;
-        const uint8_t power[] = {0x2c,0x2e,0x2f};
-        for (uint8_t pump:power) {
-            if (!command(pump)) return false;
-            waitMs(5);
-        }
-        const uint8_t scan[] = {0xff,0x72,0xfe,0xd6,0x90,0x9d,0x40,0xa4,0xa6};
+        const uint8_t power[] = {0xa3,0xa0,0xc8,0x22,0x81,0x30,0x2c,0x2e,0x2f};
+        for (uint8_t cmd:power) if (!command(cmd)) return false;
+        if (!clearPages()) return false;
+        const uint8_t scan[] = {0xff,0x72,0xfe,0xd6,0x90,0x9d,0xaf,0x40};
         for (uint8_t cmd:scan) if (!command(cmd)) return false;
-        memset(previous,0,sizeof previous);
-        if (!show(previous)) return false;
-        return command(0xaf);
+        return clearPages();
     }
 
     bool show(const uint8_t *pixels) {
