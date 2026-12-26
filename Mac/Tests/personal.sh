@@ -3,7 +3,7 @@
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
-app="${1:-$root/底下那仨·偷看你上班.app}"
+app="${1:-$root/底下那仨.app}"
 res="$(cd "$app/Contents/Resources" && pwd)"
 out="$root/Review/过程/单人回归"
 work="$(python3 ../tools/offscreen_review.py work trio-personal)"

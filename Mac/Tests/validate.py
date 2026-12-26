@@ -1,25 +1,18 @@
 """Independently read back the shipped texture data and recorded scene clocks."""
-import csv, hashlib, json, re, zlib
+import csv, hashlib, json, re
+from bank import reader as decoded
 from pathlib import Path
 from statistics import quantiles
 import numpy as np
 
 root=Path(__file__).resolve().parents[1]
-res=root/'底下那仨·偷看你上班.app/Contents/Resources'
+res=root/'底下那仨.app/Contents/Resources'
 out=root/'Review/过程/三人离屏'
 def value(path):
     return json.loads(path.read_text())
 
 def rows(mode):
     with (out/(mode+'.csv')).open() as f: return list(csv.DictReader(f))
-
-def decoded(path):
-    index=value(path/'index.json')
-    file=(path/'poses.bin').read_bytes()
-    def unpack(n):
-        a,b,w,h=index[n]
-        return np.frombuffer(zlib.decompress(file[a:a+b],wbits=-15),dtype=np.uint8).reshape(h,w,4)
-    return unpack
 
 total=0
 maxmem=0

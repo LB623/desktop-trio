@@ -1,25 +1,24 @@
-# 互动动作素材
+# 从动作源生成素材
 
-这里的脚本把关节动作和分层像素画打包成动画帧、点击区域和拖起过渡。构建 Mac 应用时可直接使用发布版素材，无需安装 Python。
+在仓库根目录运行 `bash Mac/fetch-resources.sh`。第一次用 Python 3.11 创建本地虚拟环境，安装 [requirements.txt](requirements.txt) 中的依赖，然后绘制和压缩。无需下载旧安装包，也无需安装 Blender。关节位置已存入 `bake.json`。
 
-## 试做大力喝咖啡
+- [Cast](Cast) 定义阵容、外观和各人的行动偏好。[workers.py](workers.py) 生成独立工友、脚和手的定位点、眼球位置和点击区域。
+- [render.py](render.py) 按依赖顺序运行绘制脚本。每套配色在独立进程中绘制，输出到 `Art/Generated/`。动作和道具分层，用图块编号引用每一帧。
+- [compact.py](compact.py) 逐组校验点击蒙版，将相邻姿势合并成小页，用 Brotli 无损压缩到 `Mac/Resources/`。调色板之外的颜色保留原值。独立行走时的蒙版另存，排除脚底阴影。
+- [Frames.swift](../Player/Frames.swift) 用系统 Compression 框架按需读取。正式运行无需 Python 或联网。
 
-在仓库根目录执行以下命令。示例使用 Apple Silicon、Python 3.11 和下列版本的依赖。
+## 只调整大力喝咖啡
+
+完整构建过一次后，在仓库根目录执行以下命令。第一条只重绘这组动作，第二条跳过没变的图集，第三条重新签名打包。
 
 ```sh
 cd Mac
-python3.11 -m venv Art/.venv
-source Art/.venv/bin/activate
-python3 -m pip install skia-python==144.1 Pillow==10.4.0 numpy==1.26.4
-python3 Art/moments.py coffee dali
+Art/.venv/bin/python Art/moments.py coffee dali
+Art/.venv/bin/python Art/compact.py
+bash Player/build.sh
+bash Tests/banks.sh
 ```
 
-看到 `PASS dali coffee 229 88 148` 即表示两条分支都已生成。打开 `Art/Generated/Moments/dali/coffee/` 可以找到 7 个文件。主目录包含图块、索引、动作轨迹和分支时机，`Pickup/` 包含拖起过渡。重复执行会覆盖同一组生成文件，应用内的素材保持不变。
+可把 `coffee` 换成 `type`、`cinema`、`heat` 或 `cell`。角色可选 `dali`、`night`（大力夜班装）、`aliu` 或 `laojiao`。改变共用的造型、骨架或笔刷后，重新执行完整构建。
 
-可将 `coffee` 换成 `type`（跟打）、`cinema`（偷看）、`cell`（电量）或 `heat`（散热）。角色可选 `dali`、`night`（大力夜班装）、`aliu` 或 `laojiao`。每次用单独的 Python 进程运行一组动作，让各套皮肤的配色彼此独立。
-
-想直接看图，可执行 `python3 Art/cards.py`，在 `Art/Generated/` 查看两张牌桌样张。
-
-## 范围
-
-`bake.json` 提供预先算好的关节位置。这里还包含牌局、玩具、串门和桌面联动的绘制代码。部分脚本依赖先生成的道具或动作，例如生成搬运事件前需先执行 `python3 Art/crate.py`。本目录未包含全部基础角色图集和整套资源构建流程，不能单独重建完整应用。
+原图和动作素材适用[素材使用说明](../../ARTWORK.md)。

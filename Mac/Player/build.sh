@@ -3,7 +3,7 @@ set -eu
 
 src="$(cd "$(dirname "$0")" && pwd)"
 assets="${1:-$src/../Resources}"
-app="${2:-$src/../底下那仨·偷看你上班.app}"
+app="${2:-$src/../底下那仨.app}"
 contents="$app/Contents"
 
 for file in Moments/{dali,night,aliu,laojiao}/{type,cinema,cell,heat,coffee}/{tracks.json,poses.bin,timing.json,index.json,Pickup/tracks.json,Pickup/poses.bin,Pickup/index.json} Visits/{dali,night,aliu,laojiao}/{send,catch,reply}/{tracks.json,socket.json,poses.bin,Pickup/tracks.json} Visits/air/{tracks.json,poses.bin} Toys/{dali,night,aliu,laojiao}/Pickup/{tracks.json,index.json,poses.bin} Dreams/tracks.json Toys/dali/tracks.json Toys/night/tracks.json Toys/aliu/tracks.json Toys/laojiao/tracks.json Events/dali/tracks.json Events/night/tracks.json Events/aliu/tracks.json Events/laojiao/tracks.json Events/props/tracks.json roster.json Props/crate.png Props/sleep.png Show/props/tracks.json Show/aliu/height.json Show/laojiao/poses.bin Characters/aliu/character.json Characters/laojiao/character.json; do
@@ -16,20 +16,20 @@ done
 mkdir -p "$contents/MacOS" "$contents/Resources"
 xcrun swiftc -parse-as-library -swift-version 5 -O -target "$(uname -m)-apple-macos13.0" \
     "$src"/*.swift -o "$contents/MacOS/VisitLive"
-# The release already contains the final character banks, including yawn and watch.
-rsync -a --exclude='*/Skins/*/*.png' "$assets/" "$contents/Resources/"
+rsync -a --exclude='.packed' --exclude='.DS_Store' --exclude='*/Skins/*/*.png' "$assets/" "$contents/Resources/"
+cp "$src/../../LICENSE" "$src/../../ARTWORK.md" "$contents/Resources/"
 cat >"$contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleDisplayName</key><string>底下那仨·偷看你上班</string>
-    <key>CFBundleName</key><string>底下那仨·偷看你上班</string>
+    <key>CFBundleDisplayName</key><string>底下那仨</string>
+    <key>CFBundleName</key><string>底下那仨</string>
     <key>CFBundleIdentifier</key><string>local.dixianasa.workmates</string>
     <key>CFBundleExecutable</key><string>VisitLive</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleVersion</key><string>13</string>
-    <key>CFBundleShortVersionString</key><string>1.13</string>
+    <key>CFBundleVersion</key><string>14</string>
+    <key>CFBundleShortVersionString</key><string>1.14</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>

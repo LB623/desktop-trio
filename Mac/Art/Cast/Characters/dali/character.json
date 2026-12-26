@@ -1,0 +1,9 @@
+{
+  "characterID": "dali", "name": "大力",
+  "abilities": ["carry"],
+  "defaultSkinID": "classic",
+  "skins": [
+    { "skinID": "classic", "title": "黄帽工装", "rig": "worker" },
+    { "skinID": "night", "title": "薄荷夜班", "rig": "worker" }
+  ]
+}

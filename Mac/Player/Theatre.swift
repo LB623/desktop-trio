@@ -159,16 +159,17 @@ final class Theatre: SKScene {
                 (fromErrand && clock.beat == .open)) { continue }
             if p.name.hasPrefix("bonus_") && !clock.bonus || p.name.hasPrefix("normal_") && clock.bonus { continue }
             let person = Self.company.first { p.name.hasPrefix($0) || p.name=="prop_"+$0+"Helmet" }
+            let tile=book.bank.tile(p.id)
             if p.name==who {
                 let center:CGFloat=who=="dali" ? 61 : who=="aliu" ? 153 : 245
                 let raised=animation=="ride" || linked ? max(0,3-CGFloat(p.y)/2) : 0
-                let mid=linked ? (CGFloat(p.x)+book.bank[p.id].size().width/2)/2 : center
+                let mid=linked ? (CGFloat(p.x)+tile.texture.size().width/2)/2 : center
                 pivots[who]=CGPoint(x:mid-40,y:raised)
             }
-            let texture=book.bank[p.id]
-            place(p.name,texture,p.x,p.y,p.z,alpha:fade,owner:person)
-            if !p.name.lowercased().contains("shadow") && !p.name.hasPrefix("prop_fx_") && p.name != "prop_aliuSeat" && fade>0.15 {
-                stack.append((p.z,person,{ x,y in book.bank.hit(p.id,x-p.x,y-p.y) }))
+            place(p.name,tile.texture,p.x,p.y,p.z,alpha:fade,owner:person)
+            if !p.name.lowercased().contains("shadow"), !p.name.hasPrefix("prop_fx_"), p.name != "prop_aliuSeat",
+               fade>0.15,let mask=tile.mask {
+                stack.append((p.z,person,{ x,y in mask.contains(x-p.x,y-p.y) }))
             }
             if person == nil && !p.name.lowercased().contains("shadow") { signals.append(p.name) }
         }

@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 work="$1"
-res="$PWD/底下那仨·偷看你上班.app/Contents/Resources"
+res="$PWD/底下那仨.app/Contents/Resources"
 out=Review/过程/桌面联动/首帧复测
 mkdir -p "$out"
 for i in 1 2 3 4 5; do

@@ -2,7 +2,7 @@
 # Usage: bash Tests/film.sh [app-or-resource-directory] [basic boost night dream pull pullhalf ...]
 set -euo pipefail
 cd "$(dirname "$0")/.."
-app="${1:-$PWD/底下那仨·偷看你上班.app}"
+app="${1:-$PWD/底下那仨.app}"
 if [[ $# -gt 0 ]]; then shift; fi
 res="$app/Contents/Resources"
 if [[ -f "$app/roster.json" ]]; then res="$app"; fi

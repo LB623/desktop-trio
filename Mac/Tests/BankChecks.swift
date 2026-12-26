@@ -1,0 +1,60 @@
+import Foundation
+
+// Use the shipping decoder for both versions. No window, event source or
+// texture upload is needed to compare every texel, including transparent RGB.
+@main private enum BankChecks {
+    static func main() throws {
+        let original=URL(fileURLWithPath:CommandLine.arguments[1],isDirectory:true)
+        let release=URL(fileURLWithPath:CommandLine.arguments[2],isDirectory:true)
+        let fm=FileManager.default
+        let files=try fm.subpathsOfDirectory(atPath:original.path).sorted()
+        let banks=files.filter { $0.hasSuffix("/poses.bin") }
+        var sprites=0,pixels=0,probes=0,random=0,metadata=0
+        for name in files where !name.hasSuffix("/index.json") && !name.hasSuffix("/poses.bin") && !name.hasSuffix("/.packed") {
+            let f=original.appendingPathComponent(name)
+            if f.hasDirectoryPath { continue }
+            guard fm.contentsEqual(atPath:f.path,andPath:release.appendingPathComponent(name).path) else {
+                fatalError("Different track, pose order, base mask, anchor or character file: \(name)")
+            }
+            metadata+=1
+        }
+        for name in banks {
+            let a=original.appendingPathComponent(name).deletingLastPathComponent()
+            let b=release.appendingPathComponent(name).deletingLastPathComponent()
+            let json=JSONDecoder()
+            func index(_ dir:URL) throws -> [[Int]] {
+                try json.decode([[Int]].self,from:Data(contentsOf:dir.appendingPathComponent("index.json")))
+            }
+            let ia=try index(a),ib=try index(b)
+            let order=a.appendingPathComponent("order.json")
+            let count=fm.fileExists(atPath:order.path) ? try json.decode([Int].self,from:Data(contentsOf:order)).count : nil
+            let raw=try Frames(a,count:count), packed=try Frames(b,count:count)
+            precondition(ia.count==ib.count && raw.order==packed.order)
+            precondition(fm.fileExists(atPath:b.appendingPathComponent("pages.json").path))
+            for id in ib.indices.sorted(by:{ ib[$0][0]<ib[$1][0] }) {
+                let w=ib[id][2],h=ib[id][3]
+                guard w==ia[id][2],h==ia[id][3],let source=raw.pixels(id),source.count==w*h*4,
+                      packed.pixels(id)==source else { fatalError("\(name) #\(id) RGBA or bounds") }
+                if count==nil {
+                    let mask=Frames.Mask(source,w,h)
+                    for (x,y) in [(0,0),(w-1,h-1),(w/2,h/2),(w/5,h/3),(id%w,id%h),(-1,0),(w,h-1),(0,h)] {
+                        let expected=raw.hit(id,x,y)
+                        precondition(mask.contains(x,y)==expected && packed.hit(id,x,y)==expected,
+                                     "\(name) #\(id) hit \(x),\(y)")
+                        probes+=1
+                    }
+                }
+                pixels+=w*h
+                sprites+=1
+            }
+            // Walk backwards through disjoint pages, then return to the start.
+            for id in stride(from:ia.count-1,through:0,by:-max(1,ia.count/23)) {
+                precondition(raw.pixels(id)==packed.pixels(id))
+                random+=1
+            }
+            print("OK",name,ib.count)
+        }
+        precondition(!banks.isEmpty && probes>0)
+        print("PASS",banks.count,"banks",sprites,"sprites",pixels,"pixels",metadata,"metadata files",probes,"hit probes",random,"out-of-order reads")
+    }
+}

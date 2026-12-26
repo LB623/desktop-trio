@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-app="$PWD/底下那仨·偷看你上班.app"
+app="$PWD/底下那仨.app"
 work="$(python3 ../tools/offscreen_review.py work trio-contact)"
 mkdir -p Review/过程/桌面联动
 sources=()

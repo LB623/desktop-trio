@@ -41,7 +41,7 @@ struct ToyBook {
 // floor shadows and highlights must never consume the first press.
 final class SoloToy:SKNode {
     private var layers=[String:SKSpriteNode]()
-    private var solid=[Piece]()
+    private var solid=[(piece:Piece,mask:Frames.Mask)]()
     private var book:ToyBook?
     private(set) var role:VisitRole?
     private(set) var moment:Moment?
@@ -50,7 +50,6 @@ final class SoloToy:SKNode {
     private var loose=[(SKSpriteNode,CGPoint,Int?)]()
     private var pickup:ToyBook.Pickup?
     private var transitionBank:Frames?
-    private var visibleBank:Frames?
     var recovering:Bool { pickup != nil }
     private var dropped=0.0
     private(set) var time=0.0
@@ -78,7 +77,7 @@ final class SoloToy:SKNode {
         let track=(boosted ? book.extraRelease : book.release)[sample]
         pickup=track
         transitionBank=book.poses
-        for p in solid where p.name.hasPrefix("prop_") {
+        for (p,_) in solid where p.name.hasPrefix("prop_") {
             guard let source=layers[p.name],let texture=source.texture else { continue }
             let tool=SKSpriteNode(texture:texture)
             let centre=CGPoint(x:source.position.x+tool.size.width/2,y:source.position.y-tool.size.height/2)
@@ -93,7 +92,7 @@ final class SoloToy:SKNode {
             source.isHidden=true
         }
         for (name,node) in layers where name.hasPrefix("fx_") { node.isHidden=true }
-        solid.removeAll { $0.name.hasPrefix("prop_") }
+        solid.removeAll { $0.piece.name.hasPrefix("prop_") }
         self.book=nil
         moment=nil
         role=nil
@@ -141,7 +140,6 @@ final class SoloToy:SKNode {
         role=nil
         moment=nil
         book=nil
-        visibleBank=nil
         solid.removeAll()
         isHidden=true
     }
@@ -167,7 +165,6 @@ final class SoloToy:SKNode {
         display((boosted ? b.encore : b.ordinary)[sample],bank:b.bank)
     }
     private func display(_ parts:[Piece],bank:Frames) {
-        visibleBank=bank
         isHidden=false
         for layer in layers.values { layer.isHidden=true }
         solid.removeAll(keepingCapacity:true)
@@ -181,21 +178,25 @@ final class SoloToy:SKNode {
                 layers[p.name]=node
                 addChild(node)
             }
-            let texture=bank[p.id]
+            let tile=bank.tile(p.id)
+            let texture=tile.texture
             if texture !== node.texture { node.texture=texture; node.size=texture.size() }
             node.position=CGPoint(x:p.x,y:204-p.y)
             node.zPosition=p.z
             node.isHidden=false
-            if !p.name.hasPrefix("fx_") && !p.name.lowercased().contains("shadow") { solid.append(p) }
+            if !p.name.hasPrefix("fx_"),!p.name.lowercased().contains("shadow"),let mask=tile.mask {
+                solid.append((p,mask))
+            }
         }
     }
+    private func contains(_ x:Int,_ y:Int)->Bool {
+        solid.contains { $0.mask.contains(x-$0.piece.x,y-$0.piece.y) }
+    }
     func bodyHit(_ x:Int,_ y:Int)->Bool {
-        guard recovering,let visibleBank else { return false }
-        return solid.contains { visibleBank.hit($0.id,x-$0.x,y-$0.y) }
+        recovering && contains(x,y)
     }
     func hit(_ x:Int,_ y:Int)->Bool {
-        guard let b=book else { return false }
-        return solid.contains { b.bank.hit($0.id,x-$0.x,y-$0.y) }
+        playing && contains(x,y)
     }
 }
 
@@ -224,7 +225,7 @@ final class DreamBubble:SKNode {
     private(set) var generation=0
     private var age=0.0
     private var changedAt = -60.0
-    private var imageID=0
+    private var mask:Frames.Mask?
     private let phase:Double
     var available:Bool { !isHidden && age>=26 && age-changedAt>=23 && !isPaused }
 
@@ -270,6 +271,7 @@ final class DreamBubble:SKNode {
     }
     func clear() {
         if !isHidden { generation+=1 }
+        mask=nil
         isHidden=true
         age=0
         theme=owner
@@ -295,8 +297,9 @@ final class DreamBubble:SKNode {
         position=CGPoint(x:x*2,y:(204+67+3*bob-22*(1-rise)).rounded())
         setScale(scale*pulse)
         alpha=min(1,t/10)
-        imageID=track[Int(t/2+phase*9)%track.count]
-        let texture=book.bank[imageID]
+        let tile=book.bank.tile(track[Int(t/2+phase*9)%track.count])
+        mask=tile.mask
+        let texture=tile.texture
         if texture !== cloud.texture { cloud.texture=texture; cloud.size=texture.size() }
         isHidden=false
     }
@@ -305,7 +308,7 @@ final class DreamBubble:SKNode {
         guard available else { return false }
         let x=(p.x*2-position.x)/xScale+cloud.size.width/2
         let y=(p.y*2+position.y-204)/yScale+cloud.size.height/2
-        return book.bank.hit(imageID,Int(floor(x)),Int(floor(y)))
+        return mask?.contains(Int(floor(x)),Int(floor(y))) == true
     }
 }
 

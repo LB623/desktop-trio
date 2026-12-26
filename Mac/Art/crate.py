@@ -1,5 +1,5 @@
 """Shared two-ended bar. Origin in the show is 94.5pt left of R3's rig origin."""
-import identities
+import actions, character
 import ink as p
 from archive import res
 
@@ -18,3 +18,6 @@ def draw():
 
 (res/'Props').mkdir(parents=True,exist_ok=True)
 p.render(144,175.5,draw).save(res/'Props'/'teamCrate.png')
+
+actions.props(res/'Props')
+p.render(12,0,lambda:character.snore(p)).crop((0,0,24,24)).save(res/'Props'/'sleep.png')

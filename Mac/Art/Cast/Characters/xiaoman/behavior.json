@@ -1,0 +1,6 @@
+{
+  "firstHabit": [1.8, 2.6], "firstNap": [16, 21], "blink": [1.5, 3.4],
+  "firstChoices": ["helmet"], "habits": ["toe", "helmet"],
+  "napLength": [6, 10], "napInterval": [42, 75],
+  "touches": ["nuzzle", "helmet", "pat"]
+}

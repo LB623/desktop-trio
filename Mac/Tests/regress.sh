@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export PYTHONDONTWRITEBYTECODE=1
 unset RESULTS DALI_PULL_FRAME
-app="$PWD/底下那仨·偷看你上班.app"
+app="$PWD/底下那仨.app"
 bin="$app/Contents/MacOS/VisitLive"
 res="$app/Contents/Resources"
 codesign --verify --deep --strict "$app"
@@ -25,18 +25,15 @@ mkdir -p "$logs" Review/过程/桌面联动
 echo "$work" | tee "$logs/工作目录.txt"
 shasum -a 256 "$bin" Player/*.swift > "$logs/输入.sha256"
 python3 - "$res" <<'PY' | tee "$logs/逐帧素材校验.txt"
-import json,sys,zlib,numpy as np
+import json,sys
+from Tests.bank import reader
 from pathlib import Path
 res=Path(sys.argv[1])
 for path in [res/'Dreams',*sorted((res/'Toys').glob('*/Pickup')),*sorted((res/'Toys').glob('*'))]:
-    data=(path/'poses.bin').read_bytes()
+    unpack=reader(path)
     index=json.loads((path/'index.json').read_text())
-    for offset,size,w,h in index:
-        start=offset+size
-        raw=zlib.decompress(data[offset:start],wbits=-15)
-        assert len(raw)==w*h*4
-        mask=np.packbits(np.frombuffer(raw,dtype=np.uint8)[3::4]>=16,bitorder='little').tobytes()
-        assert data[start:start+len(mask)]==mask,(path,offset)
+    for i,(_,_,w,h) in enumerate(index):
+        assert unpack(i).shape==(h,w,4)
     if path.name=='Pickup':
         count=0
         for track in json.loads((path/'tracks.json').read_text()).values():
@@ -48,7 +45,7 @@ for path in [res/'Dreams',*sorted((res/'Toys').glob('*/Pickup')),*sorted((res/'T
                         _,_,w,h=index[p['id']]
                         assert -48<=p['x']<=224-w and -128<=p['y']<=203-h,(path,p)
         print(path.parent.name,count,'interruptible source frames,',8*count,'pickup poses in bounds')
-    print('PASS',path.relative_to(res),len(index),'sprites, alpha and mask')
+    print('PASS',path.relative_to(res),len(index),'RGBA sprites')
 PY
 bash Tests/dreamcheck.sh
 bash Tests/film.sh "$app" | tee "$logs/个人影片.log"

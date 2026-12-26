@@ -1,0 +1,9 @@
+{
+  "crateOwner":"lead",
+  "actors":[
+    { "actorID":"lead", "characterID":"dali" },
+    { "actorID":"runner", "characterID":"aliu" },
+    { "actorID":"boss", "characterID":"laojiao" },
+    { "actorID":"guest", "characterID":"xiaoman" }
+  ]
+}

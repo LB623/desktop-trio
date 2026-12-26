@@ -3,7 +3,7 @@ from pathlib import Path
 import csv,hashlib,statistics,subprocess
 
 base=Path(__file__).resolve().parents[1]
-bundle=base/'底下那仨·偷看你上班.app/Contents'
+bundle=base/'底下那仨.app/Contents'
 digest=hashlib.sha256((bundle/'MacOS/VisitLive').read_bytes()).hexdigest()
 
 def read(path):

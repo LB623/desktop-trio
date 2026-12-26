@@ -1,24 +1,20 @@
 """Verify all shipped action, pickup and contact tracks without starting AppKit."""
-import hashlib,json,zlib
+import hashlib,json
+from bank import reader
 from pathlib import Path
-import numpy as np
 
 root=Path(__file__).resolve().parents[1]
-path=root/'底下那仨·偷看你上班.app/Contents'
+path=root/'底下那仨.app/Contents'
 print('VisitLive',hashlib.sha256((path/'MacOS/VisitLive').read_bytes()).hexdigest())
 
 def read(folder,name):
     return json.loads((folder/(name+'.json')).read_bytes())
 
 def inspect(folder):
-    buf=(folder/'poses.bin').read_bytes()
+    unpack=reader(folder)
     index=read(folder,'index')
-    for i,(offset,n,w,h) in enumerate(index):
-        end=offset+n
-        raw=zlib.decompress(buf[offset:end],wbits=-15)
-        assert len(raw)==4*w*h
-        mask=np.packbits(np.frombuffer(raw,np.uint8)[3::4]>=16,bitorder='little').tobytes()
-        assert mask==buf[end:end+len(mask)],(folder,i)
+    for i,(_,_,w,h) in sorted(enumerate(index),key=lambda item:item[1][0]):
+        assert unpack(i).shape==(h,w,4)
     return index
 
 def check(parts,idx,hold=False):
@@ -56,4 +52,4 @@ for skin in ('dali','night','aliu','laojiao'):
                 assert len(grip['steps'])==8
                 for step in grip['steps']:check(step['parts'],release,True)
         print('PASS',skin,key,len(clip)*2,'poses,',len(clip)*16,'pickup steps')
-print('PASS',frames,'poses,',frames*8,'pickup steps,',sprites,'sprite masks, source bytes, bounds, branch joins and loops')
+print('PASS',frames,'poses,',frames*8,'pickup steps,',sprites,'sprites, source bytes, bounds, branch joins and loops')

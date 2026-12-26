@@ -8,7 +8,7 @@ from pathlib import Path
 root=Path(__file__).resolve().parents[1]
 out=root/'Review/过程'/'串门离屏'
 baseline=json.loads(Path(__file__).with_name('references.json').read_text())
-binary=root/'底下那仨·偷看你上班.app'/'Contents'/'MacOS'/'VisitLive'
+binary=root/'底下那仨.app'/'Contents'/'MacOS'/'VisitLive'
 digest=hashlib.sha256(binary.read_bytes()).hexdigest()
 assert (out/'验收.txt').read_text().splitlines()[1].split()[0]==digest
 print('VisitLive',digest)

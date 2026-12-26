@@ -1,10 +1,11 @@
 """Check the shipped event banks against real, offscreen SpriteKit output logs."""
-import csv, json, re, statistics, zlib
+import csv, json, re, statistics
+from bank import reader
 from pathlib import Path
 import numpy as np
 
 root=Path(__file__).resolve().parents[1]
-res=root/'底下那仨·偷看你上班.app/Contents/Resources/Events'
+res=root/'底下那仨.app/Contents/Resources/Events'
 out=root/'Review/过程/桌面联动'
 def read(folder,file):return json.loads((folder/file).read_text())
 def rows(name):
@@ -18,7 +19,7 @@ peaks=[]
 for who in ('dali','night','aliu','laojiao','props'):
     folder=res/who
     index=read(folder,'index.json')
-    bank=(folder/'poses.bin').read_bytes()
+    unpack=reader(folder)
     tracks=read(folder,'tracks.json')
     for name,seq in tracks.items():
         assert len(seq)==(1 if name=='park' else lengths[name])
@@ -27,12 +28,10 @@ for who in ('dali','night','aliu','laojiao','props'):
             for p in layers:
                 _,_,w,h=index[p['id']]
                 assert -232<p['x'] and p['x']+w<612 and -200<p['y'] and p['y']+h<204
-    for a,b,w,h in index:
-        raw=np.frombuffer(zlib.decompress(bank[a:a+b],wbits=-15),dtype=np.uint8)
-        assert len(raw)==4*w*h
-        mask=bank[a+b:a+b+(w*h+7)//8]
-        assert np.packbits(raw[3::4]>=16,bitorder='little').tobytes()==mask
-        hits+=int((raw[3::4]>=16).sum())
+    for k,(_,_,w,h) in enumerate(index):
+        rgba=unpack(k)
+        assert rgba.shape==(h,w,4)
+        hits+=int((rgba[:,:,3]>=16).sum())
         blocks+=1
     if who in ('dali','night'):
         for i in (55,94,137):assert any(q['name']=='prop_hammer' for q in tracks['hammer'][i])
@@ -51,8 +50,8 @@ for who in ('dali','night','aliu','laojiao','props'):
         # Use the deck's alpha centroid. Its thin antialiased outer pixel
         # can appear or disappear without a full pixel of motion.
         def center(piece):
-            a,b,w,h=index[piece['id']]
-            rgba=np.frombuffer(zlib.decompress(bank[a:a+b],wbits=-15),dtype=np.uint8).reshape(h,w,4)
+            rgba=unpack(piece['id'])
+            w=rgba.shape[1]
             return piece['x']+np.average(np.arange(w),weights=rgba[:,:,3].sum(axis=0))
         for key in ('cart','haul','stow'):
             assert tracks[key][-1]==tracks['park'][0]

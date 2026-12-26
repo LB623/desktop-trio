@@ -107,3 +107,23 @@ def frame(name,i,clip):
         ink.draw_worker(bones,s)
         heart(i)
     return ink.render(128,-12,pose),-24
+
+
+def props(folder):
+    folder.mkdir(exist_ok=True)
+    ink.render(132,174,lambda:ink.crate(False)).save(folder/'crate.png')
+    ink.render(132,174,lambda:ink.oval('50201831',244,97.8,51.2,2.86)).save(folder/'shade.png')
+    def iris():
+        ink.oval(ink.INK,2.5,2.5,2.05,2.34)
+        ink.box('fffdec',2.38,.64,.9,.91)
+    ink.render(5,0,iris).crop((0,0,10,10)).save(folder/'eye.png')
+    def up(color):
+        ink.poly(color,1,8,(7,.95),(13,8),(9.5,8),(9.5,12.7),(4.5,12.7),(4.5,8),sw=1.75)
+        ink.line('fff5ba',1,4,6,(7,3))
+    for name,color in [('up','ffbf20'),('caught','3eed9d')]:
+        ink.render(14,0,lambda:up(color)).crop((0,0,28,28)).save(folder/(name+'.png'))
+    def handle():
+        ink.box('ffd32f',1,1,13,6,1,1.2)
+        ink.box('fffcbd',2,1.75,10,1.53)
+        ink.box('ffaf17',10,.73,3.3,7,1,1.12)
+    ink.render(15,0,handle).crop((0,0,30,18)).save(folder/'grip.png')
