@@ -146,52 +146,66 @@ struct Cast {
     let props: Props
     let pages: [SKTexture]
 
+    // Workers only prepare metadata and file mappings. Texture creation
+    // stays on the caller, after the actors are restored to roster order.
+    private final class Preparation {
+        let lock=NSLock()
+        var atlases=[URL:Atlas]()
+        var loaded=[Int:Result<ActorPackage,Error>]()
+    }
+
     init(resources: URL) throws {
         let roster: Roster=try read(resources.appendingPathComponent("roster.json"))
         let root=resources.appendingPathComponent("Characters")
-        var atlases=[URL:Atlas]()
-        var parts=[ActorPackage]()
-        for entry in roster.actors {
+        guard !roster.actors.isEmpty,Set(roster.actors.map(\.actorID)).count==roster.actors.count else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        let stage=Preparation()
+        func load(_ entry:Roster.Entry) throws ->ActorPackage {
             let folder=root.appendingPathComponent(entry.characterID)
             let profile: Character=try read(folder.appendingPathComponent("character.json"))
             let behavior: Behavior=try read(folder.appendingPathComponent("behavior.json"))
             let owner=entry.actorID==roster.crateOwner
             guard profile.characterID==entry.characterID, behavior.valid,
-                  !entry.actorID.isEmpty, !parts.contains(where:{ $0.actorID==entry.actorID }),
+                  !entry.actorID.isEmpty,
                   !owner || profile.abilities.contains("carry"),
                   Set(profile.skins.map(\.skinID)).count==profile.skins.count,
                   let standard=profile.skins.first(where: { $0.skinID==profile.defaultSkinID })
             else { throw CocoaError(.fileReadCorruptFile) }
 
             var skins=[Skin]()
+            let copies=ToyTrackCache()
             for look in [standard]+profile.skins.filter({ $0.skinID != standard.skinID }) {
                 let url=root.appendingPathComponent(look.from ?? profile.characterID)
                     .appendingPathComponent("Skins").appendingPathComponent(look.skinID)
                 do {
-                    let atlas=try atlases[url] ?? Atlas(url)
-                    guard (behavior.firstChoices+behavior.habits+behavior.touches).allSatisfy({
-                        atlas.clip.clips[$0.rawValue] != nil
-                    }) else { throw CocoaError(.fileReadCorruptFile) }
-                    if let first=skins.first, !atlas.matchesFeetAndTiming(of:first.atlas) {
-                        throw CocoaError(.fileReadCorruptFile)
+                    let atlas=try stage.lock.withLock {
+                        let atlas=try stage.atlases[url] ?? Atlas(url)
+                        guard (behavior.firstChoices+behavior.habits+behavior.touches).allSatisfy({
+                            atlas.clip.clips[$0.rawValue] != nil
+                        }) else { throw CocoaError(.fileReadCorruptFile) }
+                        if let first=skins.first, !atlas.matchesFeetAndTiming(of:first.atlas) {
+                            throw CocoaError(.fileReadCorruptFile)
+                        }
+                        stage.atlases[url]=atlas
+                        return atlas
                     }
-                    atlases[url]=atlas
                     let key=look.art ?? entry.characterID
                     let pack=resources.appendingPathComponent("Toys").appendingPathComponent(key)
                     var skin=Skin(skinID:look.skinID,title:look.title,rig:look.rig,atlas:atlas)
-                    if FileManager.default.fileExists(atPath:pack.path) { skin.toy=try ToyBook(pack) }
+                    if FileManager.default.fileExists(atPath:pack.path) { skin.toy=try ToyBook(pack,copies) }
                     let visits=resources.appendingPathComponent("Visits").appendingPathComponent(key)
-                    if FileManager.default.fileExists(atPath:visits.path) { skin.visits=try VisitClips(visits) }
+                    if FileManager.default.fileExists(atPath:visits.path) { skin.visits=try VisitClips(visits,copies) }
                     let lamp=resources.appendingPathComponent("Lantern").appendingPathComponent(key)
                     if FileManager.default.fileExists(atPath:lamp.path) {
                         let sender=entry.characterID==Visit.firefly.sender
-                        skin.lantern[sender ? .sender:.receiver]=try VisitClips.Clip(lamp.appendingPathComponent(sender ? "send":"catch"))
-                        skin.lantern[sender ? .reply:.retort]=try VisitClips.Clip(lamp.appendingPathComponent("reply"))
+                        skin.lantern[sender ? .sender:.receiver]=try VisitClips.Clip(lamp.appendingPathComponent(sender ? "send":"catch"),copies)
+                        skin.lantern[sender ? .reply:.retort]=try VisitClips.Clip(lamp.appendingPathComponent("reply"),copies)
                     }
                     let moments=resources.appendingPathComponent("Moments").appendingPathComponent(key)
                     for key in Moment.allCases {
                         let folder=moments.appendingPathComponent(key.rawValue)
-                        if FileManager.default.fileExists(atPath:folder.path) { skin.moments[key]=try ToyBook(folder) }
+                        if FileManager.default.fileExists(atPath:folder.path) { skin.moments[key]=try ToyBook(folder,copies) }
                     }
                     skins.append(skin)
                 } catch {
@@ -200,12 +214,21 @@ struct Cast {
                 }
             }
             guard !skins.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
-            parts.append(ActorPackage(actorID:entry.actorID,characterID:profile.characterID,
-                name:profile.name,behavior:behavior,skins:skins,hasCrate:owner))
+            return ActorPackage(actorID:entry.actorID,characterID:profile.characterID,
+                name:profile.name,behavior:behavior,skins:skins,hasCrate:owner)
         }
-        guard !parts.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
-        actors=parts
+        let width=min(4,roster.actors.count)
+        DispatchQueue.concurrentPerform(iterations:width) { lane in
+            for i in stride(from:lane,to:roster.actors.count,by:width) {
+                let package=autoreleasepool { Result { try load(roster.actors[i]) } }
+                stage.lock.withLock { stage.loaded[i]=package }
+            }
+        }
+        actors=try roster.actors.indices.map { i in
+            guard let package=stage.loaded[i] else { throw CocoaError(.fileReadCorruptFile) }
+            return try package.get()
+        }
         props=try Props(resources.appendingPathComponent("Props"))
-        pages=atlases.values.map { $0.frames[12] }+props.pages
+        pages=stage.atlases.values.map { $0.frames[12] }+props.pages
     }
 }

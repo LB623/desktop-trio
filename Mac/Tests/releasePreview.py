@@ -9,6 +9,7 @@ import sys
 import numpy as np
 from PIL import Image,ImageDraw,ImageFont
 
+from alpha import premultiplied
 from deskpreview import rooftop
 
 mac=Path(__file__).resolve().parents[1]
@@ -92,7 +93,7 @@ for k,(path,a,count,phrase,hint) in enumerate(clips,1):
     crop=',pad=1280:552:102:106:color=black@0' if path.parent==show else ''
     graph+=f'[{k}:v]trim=start_frame={a}:end_frame={a+count},settb=1/60,setpts=N,format=bgra{crop}[v{k}];'
 graph+=''.join(f'[v{i+1}]' for i in range(len(clips)))
-graph+=f'concat=n={len(clips)}:v=1:a=0,settb=1/60,setpts=N[cast];'
+graph+=f'concat=n={len(clips)}:v=1:a=0,{premultiplied}settb=1/60,setpts=N[cast];'
 graph+='[0:v][cast]overlay=shortest=1:alpha=premultiplied:format=rgb,format=yuv420p'
 cmd+=['-filter_complex_threads','2','-filter_complex',graph,'-an','-c:v','libx264',
       '-threads','3','-crf','14','-preset','fast','-movflags','+faststart',str(target)]

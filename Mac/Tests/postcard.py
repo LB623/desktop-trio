@@ -4,6 +4,7 @@ import random, math, csv, sys, subprocess as sp
 from pathlib import Path
 from PIL import Image,ImageDraw
 import numpy as np
+from alpha import premultiplied
 
 root=Path(__file__).resolve().parents[1]
 out=root/'Review/过程'/'串门离屏'
@@ -144,7 +145,7 @@ def run():
         with (out/(name+'.csv')).open() as f:return len(list(csv.DictReader(f)))
     first,second=map(duration,takes)
     graph=('[0:v]scale=1280:552:flags=neighbor,format=rgb24[sky];'
-           '[1:v][2:v]concat=n=2:v=1:a=0,settb=1/60,setpts=N[fg];'
+           f'[1:v][2:v]concat=n=2:v=1:a=0,{premultiplied}settb=1/60,setpts=N[fg];'
            '[sky][fg]overlay=shortest=1:alpha=premultiplied:format=rgb,format=yuv420p')
     target=out/'纸飞机大战.mp4'
     args=['ffmpeg','-v','error','-y','-f','rawvideo','-pix_fmt','rgb24','-video_size','640x276','-r','60','-i','-']

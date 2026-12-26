@@ -22,7 +22,7 @@ swiftc -j 6 -swift-version 5 -O -parse-as-library "${sources[@]}" \
     for rate in normal half; do
         "$work/personal" "$res" "$out" "$rate" |
           ffmpeg -nostdin -y -v error -f rawvideo -pixel_format bgra -video_size 768x204 -framerate 60 -i - \
-            -filter_complex_threads 2 -filter_complex '[0:v]split=2[a][b];color=c=0xffefd6:s=768x204:r=60[light];color=c=0x263247:s=768x204:r=60[dark];[light][a]overlay=shortest=1:alpha=premultiplied:format=rgb[lo];[dark][b]overlay=shortest=1:alpha=premultiplied:format=rgb[hi];[lo][hi]vstack,format=yuv420p[out]' \
+            -filter_complex_threads 2 -filter_complex "[0:v]$(python3 Tests/alpha.py)split=2[a][b];color=c=0xffefd6:s=768x204:r=60[light];color=c=0x263247:s=768x204:r=60[dark];[light][a]overlay=shortest=1:alpha=premultiplied:format=rgb[lo];[dark][b]overlay=shortest=1:alpha=premultiplied:format=rgb[hi];[lo][hi]vstack,format=yuv420p[out]" \
             -map '[out]' -threads 3 -c:v libx264 -crf 13 -preset veryfast -movflags +faststart "$out/$rate.mp4"
         ffprobe -v error -select_streams v:0 -show_entries stream=width,height,r_frame_rate,nb_frames,duration -of csv "$out/$rate.mp4"
         scale=1

@@ -8,6 +8,7 @@ import subprocess
 import sys
 
 from PIL import Image,ImageDraw,ImageFont,ImageEnhance
+from alpha import premultiplied
 from deskpreview import rooftop
 
 mac=Path(__file__).resolve().parents[1]
@@ -98,7 +99,7 @@ def background(i,index,t):
 cmd=['ffmpeg','-nostdin','-n','-v','error','-f','rawvideo','-pix_fmt','rgb24',
      '-video_size','1280x720','-framerate','60','-i','-','-threads','2','-i',str(out/'crew.mkv')]
 selection='+'.join(f'between(n,{start},{start+frames-1})' for _,start,frames in tracks)
-graph=f"[1:v]select='{selection}',settb=1/60,setpts=N[fg];[0:v][fg]overlay=shortest=1:alpha=premultiplied:format=rgb,format=yuv420p"
+graph=f"[1:v]{premultiplied}select='{selection}',settb=1/60,setpts=N[fg];[0:v][fg]overlay=shortest=1:alpha=premultiplied:format=rgb,format=yuv420p"
 target=out/'工友名单.mp4'
 cmd+=['-filter_complex_threads','2','-filter_complex',graph,'-an','-c:v','libx264',
       '-threads','3','-preset','fast','-crf','14','-movflags','+faststart',str(target)]

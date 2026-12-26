@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from PIL import ImageDraw,ImageFont
+from alpha import premultiplied
 from deskpreview import rooftop
 
 out=Path(sys.argv[1])
@@ -69,7 +70,7 @@ graph=''
 for i,((who,_,_),start) in enumerate(zip(takes,starts),1):
     args+=['-threads','2','-i',str(studio/f'hatch-{who}.mkv')]
     graph+=f'[{i}:v]trim=start_frame={start}:end_frame={start+420},settb=1/60,setpts=N[v{i}];'
-graph+='[v1][v2][v3]concat=n=3:v=1:a=0,settb=1/60,setpts=N[fg];'
+graph+=f'[v1][v2][v3]concat=n=3:v=1:a=0,{premultiplied}settb=1/60,setpts=N[fg];'
 graph+='[0:v][fg]overlay=x=102:y=106:shortest=1:alpha=premultiplied:format=rgb,format=yuv420p'
 args+=['-filter_complex_threads','2','-filter_complex',graph,'-an','-c:v','libx264','-threads','3',
        '-crf','13','-preset','fast','-movflags','+faststart',str(target)]

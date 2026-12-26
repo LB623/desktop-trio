@@ -59,6 +59,7 @@ bash Mac/Player/build.sh
 - [Mac/Tests](Mac/Tests) 包含离屏测试。构建完成后，运行 `bash Mac/Tests/banks.sh` 逐像素核对原图集与应用内的图集。`bash Mac/Tests/signals.sh` 和 `bash Mac/Tests/deskcheck.sh` 分别检查模拟输入和角色反馈。`bash Mac/Tests/crew.sh --check` 检查名单、暂停和离场，去掉 `--check` 可生成找人的演示。测试结果在 `Mac/Review/过程/`。影片测试需 FFmpeg，可先执行 `source Mac/Art/.venv/bin/activate` 使用绘图环境中的 Python 依赖。
 - `bash Mac/Tests/lantern.sh` 同时检查双人接力和虚拟小屏。加 `--check` 可只测状态和中断，跳过影片。
 - `bash ESP32/Tests/probe-film.sh` 用虚拟串口连接联调工具和固件入口，生成从开机到自动清屏的演示。结果在 `ESP32/Review/过程/`。
+- `bash Mac/Tests/launch.sh` 测量从加载角色到离屏首帧的时间，再演练 30 秒换衣和拖拽。传入另一份兼容的 `Player` 源码目录可交替比较两个版本，每版 6 次，逐帧核对图像和触点。两版共用当前素材，如旧版需要原来的图集，用第二个参数指定旧版 `.app` 的路径。该测试不会打开应用窗口。
 
 本版只做过离屏验证。真实桌面的点击穿透、全屏和双屏表现、耗电及实际帧率仍待实机验证。
 

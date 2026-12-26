@@ -38,7 +38,7 @@ if [[ $# -eq 0 ]]; then set -- basic boost night dream basichalf boosthalf night
         fi
         /usr/bin/time -l "$work/film" "$res" "$mode" "$out/$mode.csv" 2>"$out/$mode.log" |
           ffmpeg -nostdin -y -v error -f rawvideo -pixel_format bgra -video_size "$size" -framerate 60 -i - \
-            -filter_complex_threads 2 -filter_complex "[0:v]split=3[raw][a][b];color=c=0xFAEFD9:s=$size:r=60[light];color=c=0x272D45:s=$size:r=60[dark];[light][a]overlay=shortest=1:alpha=premultiplied:format=rgb[lo];[dark][b]overlay=shortest=1:alpha=premultiplied:format=rgb[hi];[lo][hi]vstack,format=yuv420p[out]" \
+            -filter_complex_threads 2 -filter_complex "[0:v]split[raw][pm];[pm]$(python3 Tests/alpha.py)split[a][b];color=c=0xFAEFD9:s=$size:r=60[light];color=c=0x272D45:s=$size:r=60[dark];[light][a]overlay=shortest=1:alpha=premultiplied:format=rgb[lo];[dark][b]overlay=shortest=1:alpha=premultiplied:format=rgb[hi];[lo][hi]vstack,format=yuv420p[out]" \
             -map '[raw]' -c:v ffv1 -level 3 -pix_fmt bgra -threads 3 "$work/$mode.mkv" \
             -map '[out]' -threads 3 -c:v libx264 -crf 13 -preset veryfast -movflags +faststart "$out/$mode.mp4" || {
                 head -20 "$out/$mode.log"

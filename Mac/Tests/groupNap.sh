@@ -21,7 +21,7 @@ swiftc -j 6 -swift-version 5 -O -parse-as-library "${sources[@]}" Tests/GroupNap
         if [[ $speed == 1 ]]; then file=nap; else file=naphalf; fi
         "$work/check" "$app/Resources" "$speed" "$out/$file.csv" |
             ffmpeg -y -nostdin -v error -f rawvideo -pix_fmt bgra -s 844x404 -framerate 60 -i - \
-            -filter_complex_threads 3 -filter_complex "[0:v]crop=612:404:232:0,split=2[a][b];color=c=0xFAEFD9:s=612x404:r=60[light];color=c=0x272D45:s=612x404:r=60[dark];[light][a]overlay=shortest=1:alpha=premultiplied:format=rgb[lo];[dark][b]overlay=shortest=1:alpha=premultiplied:format=rgb[hi];[lo][hi]vstack,format=yuv420p[out]" \
+            -filter_complex_threads 3 -filter_complex "[0:v]$(python3 Tests/alpha.py)crop=612:404:232:0,split=2[a][b];color=c=0xFAEFD9:s=612x404:r=60[light];color=c=0x272D45:s=612x404:r=60[dark];[light][a]overlay=shortest=1:alpha=premultiplied:format=rgb[lo];[dark][b]overlay=shortest=1:alpha=premultiplied:format=rgb[hi];[lo][hi]vstack,format=yuv420p[out]" \
             -map '[out]' -threads 3 -c:v libx264 -preset veryfast -crf 13 -movflags +faststart "$out/$file.mp4"
         ffprobe -v error -select_streams v:0 -show_entries stream=width,height,r_frame_rate,nb_frames,duration -of csv "$out/$file.mp4"
     done

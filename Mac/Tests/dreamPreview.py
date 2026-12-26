@@ -4,6 +4,7 @@ from pathlib import Path
 import struct
 import subprocess
 import sys
+from alpha import premultiplied
 
 
 OUT = Path(__file__).resolve().parents[1] / 'Review/过程' / '摸鱼离屏'
@@ -46,7 +47,7 @@ def main(work):
         # frame n to n/60 before the overlay so framesync never repeats a pose.
         filters.extend([
             f'[{j}:v]settb=1/60,setpts=N,split=2[src{j}][art{j}]',
-            f'[src{j}]trim=start_frame={start}:end_frame={end},setpts=N[fg{j}]',
+            f'[src{j}]{premultiplied}trim=start_frame={start}:end_frame={end},setpts=N[fg{j}]',
             f'gradients=s=864x348:r=60:c0=0x{top}:c1=0x{bottom}:'
             f'x0=432:y0=0:x1=432:y1=348:n=2:speed=0:seed=7[bg{j}]',
             f'[bg{j}][fg{j}]overlay=shortest=1:repeatlast=0:alpha=premultiplied:format=rgb[o{j}]',
@@ -55,7 +56,7 @@ def main(work):
         # SpriteKit readback is premultiplied. PNG readers expect straight
         # RGB. Keep source frame numbers and the alpha plane untouched.
         expr = '+'.join(f'eq(n,{i})' for i in keys)
-        filters.append(f"[art{j}]select='{expr}',format=gbrap,"
+        filters.append(f"[art{j}]{premultiplied}select='{expr}',format=gbrap,"
                        f"unpremultiply=inplace=1:planes=7,format=rgba[png{j}]")
         stills.extend(['-map', f'[png{j}]', '-c:v', 'png', '-threads', '1',
                        '-fps_mode', 'vfr', '-enc_time_base', '1:60', '-frame_pts', '1',

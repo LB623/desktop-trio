@@ -11,11 +11,12 @@ for pair in cards:100 cards:124 cards:142 cards:1199 cards:1209 lift:248 lift:26
     ffmpeg -y -v error -nostdin -i "$work/$clip.mkv" -vf "select=eq(n\\,$n)" -fps_mode vfr -frames:v 1 -pix_fmt rgba "$out/透明帧/$clip-$n.png"
 done
 # The short cut uses one background at a time. No retiming, interpolation or camera motion.
+alpha="$(python3 Tests/alpha.py)"
 ffmpeg -nostdin -v error -y -i "$work/cards.mkv" -i "$work/away.mkv" -i "$work/lift.mkv" \
 -filter_complex_threads 3 -filter_complex "
-[0:v]trim=start_frame=0:end_frame=290,setpts=PTS-STARTPTS,crop=612:312:232:92[a];
-[1:v]trim=start_frame=86:end_frame=494,setpts=PTS-STARTPTS,crop=844:312:0:92[b];
-[2:v]trim=start_frame=48:end_frame=570,setpts=PTS-STARTPTS,crop=612:404:232:0[c];
+[0:v]${alpha}trim=start_frame=0:end_frame=290,setpts=PTS-STARTPTS,crop=612:312:232:92[a];
+[1:v]${alpha}trim=start_frame=86:end_frame=494,setpts=PTS-STARTPTS,crop=844:312:0:92[b];
+[2:v]${alpha}trim=start_frame=48:end_frame=570,setpts=PTS-STARTPTS,crop=612:404:232:0[c];
 color=c=0x272D45:s=924x446:r=60[bg0];
 color=c=0xFAEFD9:s=924x446:r=60[bg1];
 color=c=0x272D45:s=924x446:r=60[bg2];

@@ -105,13 +105,14 @@ def background(i,n,caption):
     return im.tobytes()
 
 if __name__=='__main__':
+    from alpha import premultiplied
     work=Path((out/'验收.txt').read_text().splitlines()[0])
     args=['ffmpeg','-v','error','-n','-f','rawvideo','-pix_fmt','rgb24','-video_size','1280x552','-r','60','-i','-']
     graph=''
     for idx,(take,start,caption) in enumerate(takes,1):
         args+=['-threads','2','-i',str(work/(take+'.mkv'))]
         graph+=f'[{idx}:v]trim=start_frame={start}:end_frame={start+250},settb=1/60,setpts=N[v{idx}];'
-    graph+=''.join(f'[v{i}]' for i in range(1,7))+'concat=n=6:v=1:a=0,settb=1/60,setpts=N[fg];'
+    graph+=''.join(f'[v{i}]' for i in range(1,7))+f'concat=n=6:v=1:a=0,{premultiplied}settb=1/60,setpts=N[fg];'
     graph+='[0:v][fg]overlay=shortest=1:alpha=premultiplied:format=rgb,format=yuv420p'
     target=out/'偷看你上班.mp4'
     args+=['-filter_complex_threads','2','-filter_complex',graph,'-an','-c:v','libx264','-threads','3','-crf','13','-preset','fast','-movflags','+faststart',str(target)]

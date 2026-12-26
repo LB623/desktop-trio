@@ -1,5 +1,34 @@
 import SpriteKit
 
+// Cache only within one actor. Keys compare the complete bytes, so two
+// costumes with different poses still load and validate independently.
+final class ToyTrackCache {
+    var pickup=[Data:[String:[ToyBook.Pickup]]]()
+    var ordinary=[Data:[String:[[Piece]]]]()
+    static func read<T:Decodable>(_ folder:URL,_ cache:inout [Data:[String:[T]]]) throws ->[String:[T]] {
+        let bytes=try Data(contentsOf:folder.appendingPathComponent("tracks.json"),options:.mappedIfSafe)
+        if let tracks=cache[bytes] { return tracks }
+        let decoder=JSONDecoder()
+        // Visits often author one sequence for both variants. Only strip
+        // this exact wrapper around two byte-identical arrays. Other key
+        // orders, whitespace or added fields use the full dictionary decoder.
+        let prefix=Data("{\"ordinary\":".utf8),join=Data(",\"encore\":".utf8)
+        let length=bytes.count-prefix.count-join.count-1
+        let middle=prefix.count+length/2
+        let tracks:[String:[T]]
+        if length>0,length%2==0,bytes.starts(with:prefix),bytes.last==UInt8(ascii:"}"),
+           bytes[middle...].starts(with:join),
+           bytes[prefix.count..<middle]==bytes[middle+join.count..<(bytes.count-1)] {
+            let both=try decoder.decode([T].self,from:bytes[prefix.count..<middle])
+            tracks=["ordinary":both,"encore":both]
+        } else {
+            tracks=try decoder.decode([String:[T]].self,from:bytes)
+        }
+        cache[bytes]=tracks
+        return tracks
+    }
+}
+
 struct ToyBook {
     struct Timing:Decodable { let branch,peak:Int }
     struct Pickup:Decodable {
@@ -11,17 +40,17 @@ struct ToyBook {
     let bank:Frames
     let ordinary,encore:[[Piece]]
     let timing:Timing
-    init(_ folder:URL) throws {
+    init(_ folder:URL,_ copies:ToyTrackCache=ToyTrackCache()) throws {
         bank=try Frames(folder)
         let t=try JSONDecoder().decode(Timing.self,from:Data(contentsOf:folder.appendingPathComponent("timing.json")))
-        let all=try JSONDecoder().decode([String:[[Piece]]].self,from:Data(contentsOf:folder.appendingPathComponent("tracks.json")))
+        let all=try ToyTrackCache.read(folder,&copies.ordinary)
         let ids=bank.order.indices
         guard let a=all["ordinary"],let b=all["encore"],a.count==b.count,0<t.branch,t.branch<t.peak,t.peak<a.count,
               (a+b).allSatisfy({!$0.isEmpty && $0.allSatisfy {ids.contains($0.id)}})
         else { throw CocoaError(.fileReadCorruptFile) }
         let path=folder.appendingPathComponent("Pickup")
         let poses=try Frames(path)
-        let tracks=try JSONDecoder().decode([String:[Pickup]].self,from:Data(contentsOf:path.appendingPathComponent("tracks.json")))
+        let tracks=try ToyTrackCache.read(path,&copies.pickup)
         guard let first=tracks["ordinary"],let extra=tracks["encore"],first.count==a.count,extra.count==b.count,
               (first+extra).allSatisfy({ track in
                   track.start.count==4 && track.steps.count==8 && track.steps.allSatisfy { step in

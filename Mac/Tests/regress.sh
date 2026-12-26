@@ -65,7 +65,7 @@ for tick in 85 102 151; do
             echo "$mode"
             DALI_PULL_FRAME="$tick" /usr/bin/time -l "$film" "$res" "$mode" "$out/$mode.csv" 2>"$out/$mode.log" |
               ffmpeg -nostdin -v error -f rawvideo -pixel_format bgra -video_size 1152x348 -framerate 60 -i - \
-                -filter_complex_threads 2 -filter_complex '[0:v]split=3[raw][a][b];color=c=0xFAEFD9:s=1152x348:r=60[light];color=c=0x272D45:s=1152x348:r=60[dark];[light][a]overlay=shortest=1:alpha=premultiplied:format=rgb[lo];[dark][b]overlay=shortest=1:alpha=premultiplied:format=rgb[hi];[lo][hi]vstack,format=yuv420p[out]' \
+                -filter_complex_threads 2 -filter_complex "[0:v]split[raw][pm];[pm]$(python3 Tests/alpha.py)split[a][b];color=c=0xFAEFD9:s=1152x348:r=60[light];color=c=0x272D45:s=1152x348:r=60[dark];[light][a]overlay=shortest=1:alpha=premultiplied:format=rgb[lo];[dark][b]overlay=shortest=1:alpha=premultiplied:format=rgb[hi];[lo][hi]vstack,format=yuv420p[out]" \
                 -map '[raw]' -c:v ffv1 -level 3 -pix_fmt bgra -threads 3 "$work/$tick/$mode.mkv" \
                 -map '[out]' -threads 3 -c:v libx264 -crf 13 -preset veryfast -movflags +faststart "$out/$mode.mp4" || {
                     head -20 "$out/$mode.log"

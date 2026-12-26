@@ -5,6 +5,7 @@ import subprocess
 import sys
 
 from PIL import Image,ImageDraw,ImageFont
+from alpha import premultiplied
 from deskpreview import rooftop
 
 out=Path(sys.argv[1])
@@ -47,7 +48,7 @@ target=out/'小满入队.mp4'
 cmd=['ffmpeg','-nostdin','-n','-v','error','-f','rawvideo','-pix_fmt','rgb24','-s','1280x552',
      '-framerate','60','-i','-','-threads','2','-i',str(studio/'guest.mkv'),
      '-filter_complex_threads','2','-filter_complex',
-     '[1:v]settb=1/60,setpts=N[fg];[0:v][fg]overlay=shortest=1:alpha=premultiplied:format=rgb,format=yuv420p',
+     f'[1:v]{premultiplied}settb=1/60,setpts=N[fg];[0:v][fg]overlay=shortest=1:alpha=premultiplied:format=rgb,format=yuv420p',
      '-an','-c:v','libx264','-crf','13','-threads','3','-preset','fast','-movflags','+faststart',str(target)]
 with subprocess.Popen(cmd,stdin=subprocess.PIPE) as process:
     for i,row in enumerate(rows):

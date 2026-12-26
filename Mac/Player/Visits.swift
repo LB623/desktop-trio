@@ -15,8 +15,8 @@ struct VisitClips {
     struct Clip {
         let book:ToyBook
         let socket:Socket
-        init(_ path:URL) throws {
-            book=try ToyBook(path)
+        init(_ path:URL,_ copies:ToyTrackCache=ToyTrackCache()) throws {
+            book=try ToyBook(path,copies)
             socket=try JSONDecoder().decode(Socket.self,from:Data(contentsOf:path.appendingPathComponent("socket.json")))
             guard socket.cue>0,socket.cue<book.ordinary.count,socket.scale>0 else { throw CocoaError(.fileReadCorruptFile) }
         }
@@ -30,11 +30,11 @@ struct VisitClips {
         case .retort,.reply:return reply!
         }
     }
-    init(_ folder:URL) throws {
-        send=try Clip(folder.appendingPathComponent("send"))
-        receive=try Clip(folder.appendingPathComponent("catch"))
+    init(_ folder:URL,_ copies:ToyTrackCache=ToyTrackCache()) throws {
+        send=try Clip(folder.appendingPathComponent("send"),copies)
+        receive=try Clip(folder.appendingPathComponent("catch"),copies)
         let path=folder.appendingPathComponent("reply")
-        reply=FileManager.default.fileExists(atPath:path.path) ? try Clip(path) : nil
+        reply=FileManager.default.fileExists(atPath:path.path) ? try Clip(path,copies) : nil
     }
 }
 
