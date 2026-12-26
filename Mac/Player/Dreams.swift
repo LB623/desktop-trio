@@ -86,6 +86,7 @@ final class SoloToy:SKNode {
             parent?.addChild(tool)
             var hand:Int?
             if p.name=="prop_mallet" { hand=0 }
+            if p.name=="prop_firefly" && (52...176).contains(sample) { hand=2 }
             if p.name=="prop_star" && abs(centre.x-CGFloat(track.start[2]))<28 &&
                 abs(204-centre.y-CGFloat(track.start[3]))<40 { hand=2 }
             loose.append((tool,centre,hand))
@@ -203,7 +204,7 @@ final class SoloToy:SKNode {
 struct DreamBook {
     let bank:Frames
     let frames:[String:[Int]]
-    static let themes=["dali","aliu","laojiao"]
+    static let themes=["dali","aliu","laojiao","xiaoman"]
     init(_ url:URL) throws {
         bank=try Frames(url)
         frames=try JSONDecoder().decode([String:[Int]].self,from:Data(contentsOf:url.appendingPathComponent("tracks.json")))

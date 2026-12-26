@@ -162,7 +162,7 @@ private func verifyTiming(_ book:ToyBook,_ id:String) {
 
 private func wardrobe(_ c:Clock,_ id:String) {
     let s=c.stage
-    guard id=="dali" else { return }
+    guard s.actor.skin("night") != nil else { return }
     for skin in ["night","classic"] {
         let sample=s.toy.sample
         check(s.wear(skin),"missing \(skin)")
@@ -302,7 +302,8 @@ private func interrupt(_ cast:Cast,_ id:String,_ left:Bool,_ skin:String,_ stop:
             }
             // Held tools must follow the moving wrist, including the
             // foreground hammer and the star on the open far palm.
-            if (1...8).contains(n) && (props[j].name=="prop_mallet" || (props[j].name=="prop_star" && stop==151)) {
+            let lamp=props[j].name=="prop_firefly" && (52...176).contains(stop)
+            if (1...8).contains(n) && (props[j].name=="prop_mallet" || (props[j].name=="prop_star" && stop==151) || lamp) {
                 let hand=props[j].name=="prop_mallet" ? 0 : 2
                 let dx=centres[j].x-CGFloat(track.start[hand])
                 let dy=centres[j].y-204+CGFloat(track.start[hand+1])
@@ -327,7 +328,7 @@ private func interrupt(_ cast:Cast,_ id:String,_ left:Bool,_ skin:String,_ stop:
 }
 
 private func toys(_ cast:Cast) {
-    for id in trio {
+    for id in trio+["xiaoman"] {
         guard let book=actor(cast,id).standard.toy else { fatalError("Missing toy for \(id)") }
         verifyTiming(book,id)
         rapidClicks(cast,id)
@@ -356,13 +357,18 @@ private func toys(_ cast:Cast) {
                     check(!s.toy.playing,"\(id) replay after click outside window")
                 }
             }
-            for skin in (id=="dali" ? ["classic","night"] : ["classic"]) {
+            for skin in actor(cast,id).skins.map(\.skinID) {
                 for stop in [3,peak,last-1] {
                     autoreleasepool { interrupt(cast,id,left,skin,stop,boost:stop==peak) }
                 }
                 if id=="dali" {
                     for stop in [102,151] {
                         autoreleasepool { interrupt(cast,id,left,skin,stop,boost:true) }
+                    }
+                }
+                if id=="xiaoman" {
+                    for stop in [51,52,78,105,176,177] {
+                        autoreleasepool { interrupt(cast,id,left,skin,stop,boost:stop>100) }
                     }
                 }
                 let middle=id=="dali" ? 85 : id=="aliu" ? 99 : 110
@@ -373,22 +379,21 @@ private func toys(_ cast:Cast) {
         }
         print("PASS",id,"both directions, body/prop hits and transparent pixels, boost on",branch,"closed on",branch+1,"drag interruptions",[3,peak,last-1])
     }
-    print("PASS 18 classic + 6 night interruptions, 8 hammer/catch checks, 16 immediate or paused releases. Body masks 0...8, pickup at 9, tools retired at 10.")
+    print("PASS all costumes, wrist, lamp and hammer interruptions, quick and paused releases. Body masks 0...8, pickup at 9, tools retired at 10.")
     print("PASS double clicks during first-tap reactions, cancelled presses, paused poses, rest and drag cancellation")
     let guest=Clock(cast,"xiaoman")
     for look in guest.stage.actor.skins {
         let s=guest.stage
         check(s.wear(look.skinID),"guest skin missing")
-        s.perform()
-        guest.advance(4)
-        check(!s.toy.playing,"guest borrowed another worker's toy through \(look.skinID)")
+        check(look.toy?.ordinary.count==264 && look.toy?.timing.branch==112 &&
+              look.atlas !== actor(cast,"dali").skin(look.skinID)?.atlas,"borrowed costume or toy")
         s.sleep()
         guest.advance(200)
-        check(s.state.sleeping && s.dream.isHidden,"guest received a trio dream")
+        check(s.state.sleeping && s.dream.available && s.dream.theme=="xiaoman","missing firefly dream")
         s.wake()
         guest.advance(75)
     }
-    print("PASS night and classic keep active toy phase. Guest keeps ordinary sleep in both borrowed skins")
+    print("PASS night and classic keep active toy phase. The firefly dream is present in both outfits.")
 }
 
 private func dreamPoint(_ s:Stage)->CGPoint {
@@ -445,7 +450,7 @@ private func dreams(_ cast:Cast) {
     solo.advance(Double(solo.duration)/2)
     check(!solo.delivered && solo.point.y>solo.from.y,"missing solo loop")
     solo.advance(Double(solo.duration)/2)
-    check(solo.delivered && themes()==["aliu","dali","dali"],"single dream did not alternate")
+    check(solo.delivered && themes()==["aliu","dali","xiaoman"],"single dream did not alternate")
     check(stages.allSatisfy { $0.state.sleeping },"dream click woke someone")
     step(36)
     let stale=flight(1,0)
@@ -485,7 +490,7 @@ private func edgeAndGather(_ cast:Cast) {
     let screen=CGRect(x:-1600,y:37,width:1512,height:850)
     let area=Placement.playArea(screen)
     var samples=0
-    for id in trio {
+    for id in trio+["xiaoman"] {
         for skin in actor(cast,id).skins {
             guard let toy=skin.toy else { check(false,"absent toy");return }
             for clip in [toy.ordinary,toy.encore] {

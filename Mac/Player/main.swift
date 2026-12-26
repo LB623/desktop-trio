@@ -316,7 +316,7 @@ private final class Player: NSObject {
             entry.target = self
             menu.addItem(entry)
         }
-        if let name=["dali":"打铁造星","aliu":"吹泡泡糖","laojiao":"折纸飞机"][id],stage.skin.toy != nil {
+        if let name=["dali":"打铁造星","aliu":"吹泡泡糖","laojiao":"折纸飞机","xiaoman":"萤火检修员"][id],stage.skin.toy != nil {
             add(#selector(talent),name,to:act)
         }
         add(#selector(doze),"睡一会儿",to:nap)
@@ -850,9 +850,9 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private var sleepers:[Player] { players.filter { $0.active && Theatre.company.contains($0.id) } }
+    private var sleepers:[Player] { players.filter(\.active) }
     private var allAsleep:Bool {
-        solo ? !sleepers.isEmpty && sleepers.allSatisfy { $0.stage.state.sleeping } : play.clock.job == .nap
+        (solo ? !sleepers.isEmpty : play.clock.job == .nap) && sleepers.allSatisfy { $0.stage.state.sleeping }
     }
     @objc private func sleepAll() {
         guard !rest.stopped,grab==nil else { return }
@@ -861,25 +861,24 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
         stopVisits()
         schedule()
         let wake=allAsleep
-        if !solo { gather(wake ? .cards : .nap);return }
         guard waiting==nil else { return }
-        for member in sleepers {
+        if !solo { gather(wake ? .cards : .nap) }
+        for (i,member) in sleepers.enumerated() {
             if wake { member.stage.wake() }
-            else { member.stage.sleep(delay:member.id=="aliu" ? 0 : member.id=="dali" ? 37 : 78) }
+            else { member.stage.sleep(delay:["aliu":0,"dali":37,"laojiao":78][member.id] ?? 51+i*11) }
         }
     }
     private func exchange(_ cloud:DreamBubble) {
         guard !rest.stopped,waiting==nil,cloud.available,!courier.running else { return }
         var spots=[(DreamBubble,CGPoint)]()
-        if solo {
-            for p in sleepers where p.stage.dream.available && p.stage.state.pointerEnabled {
-                spots.append((p.stage.dream,p.cloudCenter))
-            }
-        } else {
+        if !solo {
             for b in play.dreams where b.available {
                 let center=CGPoint(x:Theatre.wing+b.position.x/2,y:b.position.y/2)
                 spots.append((b,panel.convertPoint(toScreen:center)))
             }
+        }
+        for p in sleepers where p.stage.dream.available && p.stage.state.pointerEnabled {
+            spots.append((p.stage.dream,p.cloudCenter))
         }
         guard let i=spots.firstIndex(where:{$0.0===cloud}),let area=NSScreen.screens.first?.visibleFrame else { return }
         let other=spots[(i+1)%spots.count]
@@ -939,8 +938,8 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard !rest.stopped,let cue=Prompt(rawValue:item.tag),canRehearse(cue,wake:allAsleep) else { return }
         queued=cue
         if allAsleep {
-            if solo { for member in sleepers { member.stage.wake() } }
-            else { play.ask(.cards) }
+            for member in sleepers { member.stage.wake() }
+            if !solo { play.ask(.cards) }
         }
     }
     @objc private func linked(_ item:NSMenuItem) {

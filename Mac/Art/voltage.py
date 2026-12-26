@@ -1,4 +1,4 @@
-"""Portable battery and folding fan. One rig for four skins, at 60 Hz."""
+"""Portable battery and folding fan. Shared wrist rig at 60 Hz."""
 from math import cos, sin, radians, pi
 import receive, ambush, forge, pickup, ink as p
 from performance import curve, mix, ease
@@ -29,7 +29,7 @@ def _battery(i,boost):
 def _cell(who,i,boost):
     c=lambda *v:curve(i,*v)
     charge=boost and i>90
-    flair={'dali':1,'laojiao':1.12,'aliu':.83}[who]
+    flair={'dali':1,'laojiao':1.12,'aliu':.83,'xiaoman':.92}[who]
     lean=c(0,0,10,-4,27,9,42,-6,50,4,58,-1,68,-8,76,5,83,-7,90,1)
     dip=c(0,0,14,.32,28,5.48,41,-.33,49,2.27,63,.81,68,-.54,75,3.18,82,-.4,90,1.58)
     pitch=c(0,-3,13,4,27,12,42,0,53,7,61,2,68,-5,76,9,83,-7,90,4)
@@ -70,7 +70,7 @@ def _heat(who,i,boost):
     stroke=c(56,0,63,1,73,-1,85,1,90,.4)
     if i>90:
         stroke=c(90,.4,97,-1,110,1,120,-1,130,1,140,-1,151,1,164,-1,176,.1,185,0) if not chill else c(90,.4,102,-1.17,110,1.45,118,-1.4,126,1.13,137,.1,150,-.1,170,.1,180,0)
-    stroke*={'dali':1,'laojiao':1.05,'aliu':.87}[who]
+    stroke*={'dali':1,'laojiao':1.05,'aliu':.87,'xiaoman':.95}[who]
     freeze=c(113,0,128,1,158,1,172,.81,186,0) if chill else 0
     shiver=freeze*sin((i-139)*.92)
     flutter=c(55,0,66,1,150,1,172,.78,185,0)

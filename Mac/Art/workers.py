@@ -7,7 +7,7 @@ import numpy as np
 from PIL import Image
 from scipy.ndimage import binary_dilation, label
 
-import actions, character, helmet, hop, identities, ink, night, pickup, tap, thumb, turn
+import actions, character, helmet, hop, identities, ink, pickup, tap, thumb, turn
 from archive import Bank, dump, res
 
 
@@ -33,11 +33,8 @@ def wrists_and_feet(bones):
 
 
 def pack(skin):
-    who = 'dali' if skin == 'night' else skin
-    identities.install(who)
-    if skin == 'night':
-        night.night_shift()
-    folder = res/'Characters'/who/'Skins'/('night' if skin == 'night' else 'classic')
+    who, costume = identities.install_art(skin)
+    folder = res/'Characters'/who/'Skins'/costume
     bank = Bank(folder)
     spec = dict(fps=60, cols=8, rows=8, w=256, h=204, x=[], clips={}, eyes=[])
     order, anchors, masks = [], [], bytearray()

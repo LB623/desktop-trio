@@ -1,4 +1,5 @@
 """Rebuild all runtime artwork. Colour palettes stay local to each subprocess."""
+import argparse
 import os
 from pathlib import Path
 import shutil
@@ -14,19 +15,32 @@ def draw(*args):
     subprocess.run([sys.executable, str(art/(args[0]+'.py')), *args[1:]], check=True)
 
 
-def render():
+def render(from_113=False):
     shutil.copytree(art/'Cast', destination, dirs_exist_ok=True)
-    draw('crate')
+    if not from_113:
+        draw('crate')
     # Each tuple is an ordered chain. Throws match their solo warm-up,
     # and the reply must start on the exact catch pose.
-    jobs = [[('dreams',)], [('flight',)]]
-    for skin in ('dali','night','aliu','laojiao','props'):
-        jobs.extend([[('events',skin)], [('archive',skin)], [('hatch',skin)]])
+    jobs = [[('dreams',)]]
+    if not from_113:
+        jobs.append([('flight',)])
+    ensemble = ('dali','night','aliu','laojiao')
+    solo = ('xiaoman','star')
+    for skin in (*ensemble,'props'):
+        jobs.append([('hatch',skin)])
+        if from_113:
+            continue
+        jobs.extend([[('events',skin)], [('archive',skin)]])
         if skin == 'props':
             continue
         reply = 'retort' if skin in ('dali','night') else 'ambush'
-        jobs.extend([[('workers',skin)], [('toys',skin),('send',skin)],
-                     [('handoff',skin)], [('receive',skin),(reply,skin)]])
+        jobs.extend([[('toys',skin),('send',skin)], [('receive',skin),(reply,skin)]])
+    for skin in solo:
+        jobs.append([('toys',skin)])
+    for skin in (*ensemble,*solo):
+        if from_113 and skin in ensemble:
+            continue
+        jobs.extend([[('workers',skin)], [('handoff',skin)]])
         jobs.extend([('moments',key,skin)] for key in ('type','cinema','heat','cell','coffee'))
 
     def run(chain):
@@ -40,4 +54,7 @@ def render():
 
 
 if __name__ == '__main__':
-    render()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--from-1.13',dest='legacy',action='store_true',
+                        help='Draw only the additions to an imported 1.13 resource tree')
+    render(parser.parse_args().legacy)

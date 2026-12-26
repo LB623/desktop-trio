@@ -51,7 +51,7 @@ def render(name,i):
         return pic
     # Stepped reflections in an enamel cloud with two small thought dots.
     tones={'dali':('272451','a85773','fed468'),'aliu':('674383','de6d93','ffc783'),
-          'laojiao':('132346','325dad','43bacc')}
+          'laojiao':('132346','325dad','43bacc'),'xiaoman':('32205d','604992','48b99e')}
     a,b,c=tones[name]
     for x,y,r in [(51,104,7),(60,117,4)]:
         oval(x,y,r,r,'fffae0',2)
@@ -107,6 +107,42 @@ def render(name,i):
             d.line((round(sx),round(sy),round(sx+3*cos(j)),round(sy+3*sin(j))),
                    '#'+['ffe87a','9bfae3','ffecf4','9166ce'][j%4],3)
         shine(x-16,y-16,5,'fffbe9')
+    elif name=='xiaoman':
+        # Her repaired lamp flutters above the flowers and answers a wink.
+        x,y=round(76+9*sin(t)),round(53+4*sin(2*t))
+        for j in range(8):
+            u=16+17*j+2*sin(t*2+j)
+            v=81+5*cos(j*2)
+            oval(u,v+5,16,10,'157772')
+            for a in range(5):
+                q=2*pi*a/5+.3*sin(t*2+j)
+                oval(u+5*cos(q),v+5*sin(q),3,3,'ffc3e5' if j%2 else 'ffe277')
+            oval(u,v,3,3,'ef8538',1)
+        for side in (-1,1):
+            flap=sin(9*t)
+            u,v=x+side*23,y-4+7*flap
+            oval(u,y+3,10,5,'65cdc0',2)
+            oval(u,v,13,8+3*flap,'85eee1',2)
+            oval(u+side*4,v-2,4,2,'f4ffde')
+            u,v=x+side*14,y-22+2*sin(3*t+side)
+            d.line((x+side*6,y-12,u,v),'#'+D,3)
+            oval(u,v,4,4,'ffdb68',2)
+        oval(x,y,18,16,'eb8636',3)
+        oval(x,y-1,15,13,'ffe255')
+        oval(x,y-1,12+2*sin(3*t),10+2*sin(3*t),'fff9b5')
+        for side in (-1,1):
+            u=x+6*side
+            if side==-1 and 78<=i<=86:box(u-3,y,7,3,D)
+            else:
+                oval(u,y,2,3,D)
+                box(u,y-2,2,1,'ffffff')
+            oval(x+10*side,y+5,3,2,'ff9c59')
+        d.line((x-3,y+4,x-2,y+6,x+2,y+6,x+3,y+4),'#933f38',2)
+        oval(x,y-11,14,10,'9951c7',2)
+        oval(x-2,y-12,10,7,'cf82eb')
+        box(x-18,y-12,37,7,'bf74ed',2)
+        shine(x-5,y-16,4,'fffaac')
+        shine(122,53+4*cos(2*t),round(4-2*cos(t)),'fff8b1')
     else:
         # Midnight work site. A swinging hook delivers the crescent.
         for j in range(11):
@@ -141,7 +177,7 @@ def pack():
     folder=res/'Dreams'
     bank=Bank(folder)
     data={}
-    for name in ['dali','aliu','laojiao','spark']:
+    for name in ['dali','aliu','laojiao','spark','xiaoman']:
         data[name]=[bank.add(render(name,i),True) for i in range(0,144,3 if name=='spark' else 2)]
     bank.close()
     dump(folder/'tracks.json',data)

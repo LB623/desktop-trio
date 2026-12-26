@@ -233,13 +233,13 @@ private func routing(_ cast:Cast,_ res:URL) throws {
         signals()
         let res=URL(fileURLWithPath:CommandLine.arguments[1])
         let cast=try Cast(resources:res)
-        check(cast.actors.flatMap(\.skins).filter{$0.moments.count==5}.count==4,"skins")
+        check(cast.actors.flatMap(\.skins).allSatisfy{$0.moments.count==Moment.allCases.count},"skins")
         try routing(cast,res)
-        for (count,name) in [(0,"table"),(3,"separate"),(1,"alone")] {
+        for (count,name) in [(0,"table"),(3,"separate"),(1,"alone"),(4,"guest")] {
             let trial=try Trial(cast,res,count)
             trial.long(name)
         }
-        for count in [0,1,3] {
+        for count in [0,1,3,4] {
             let t=try Trial(cast,res,count)
             t.run(2400,active:{i in i<=120 ? 1 : (i%375==0 || i%375==120 ? 1:0)},expect:true)
             check(t.playing.contains(where:{$0.moment == .type}),"0.5–1.0625s pauses lost keyboard")

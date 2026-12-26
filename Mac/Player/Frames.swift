@@ -70,14 +70,20 @@ final class Frames {
         let sheets:[[Int]]
         if FileManager.default.fileExists(atPath:header.path) {
             let sheet=try decoder.decode(Sheet.self,from:Data(contentsOf:header))
-            guard sheet.version==1,!sheet.pages.isEmpty,sheet.palette.count==255,
+            guard !sheet.pages.isEmpty,
+                  (sheet.version==1 && sheet.palette.count==255) ||
+                  (sheet.version==2 && sheet.palette.count==2294),
                   sheet.palette.allSatisfy({ (0..<32768).contains($0) }),
                   sheet.pages.allSatisfy({ p in
                       p.count==3 && p[0]>=0 && (1...length).contains(p[1]) &&
                       p[0]<=length-p[1] && (1...2_097_152).contains(p[2])
                   }) else { throw CocoaError(.fileReadCorruptFile) }
             sheets=sheet.pages
-            palette=sheet.palette.map { Self.rgb(UInt32($0)) }
+            if sheet.version==2 {
+                // Codes 1...246 index opaque colours. Slot zero is the exact
+                // transparent bin centre and preserves its invisible RGB.
+                palette=[0x00040404]+sheet.palette.map { 0xff000000 | Self.rgb(UInt32($0)) }
+            } else { palette=sheet.palette.map { Self.rgb(UInt32($0)) } }
         } else {
             sheets=[]
             palette=[]
@@ -86,7 +92,7 @@ final class Frames {
             guard b.count==4,b[0]>=0,b[1]>=0,(1...640).contains(b[2]),(1...420).contains(b[3]) else { return false }
             let n=b[2]*b[3]
             if !sheets.isEmpty {
-                return sheets.indices.contains(b[0]) && b[1]<=sheets[b[0]][2]-1-2*n
+                return sheets.indices.contains(b[0]) && b[1]<=sheets[b[0]][2]-1-n
             }
             return b[1]>0 && b[1]<=length && b[0]<=length-b[1]-(count == nil ? (n+7)/8 : 0)
         }) else { throw CocoaError(.fileReadCorruptFile) }
@@ -127,19 +133,62 @@ final class Frames {
     // The separate boot-aware walking mask is still read by Atlas.
     func hit(_ id:Int, _ x:Int, _ y:Int) -> Bool {
         let b=index[id]
-        guard x>=0, y>=0, x<b[2], y<b[3] else { return false }
+        guard layered,x>=0, y>=0, x<b[2], y<b[3] else { return false }
         let bit=y*b[2]+x
         if pages.isEmpty { return bytes[b[0]+b[1]+bit/8] & (1 << (bit%8)) != 0 }
-        guard let page=load(b[0]) else { return false }
-        let start=b[1]
-        guard page[start]<=1 else { return false }
-        let alpha=start+1+(page[start]==1 ? b[2]*b[3]+bit : 4*bit+3)
-        return alpha<page.count && page[alpha]>=16
+        return tile(id).mask?.contains(x,y) ?? false
     }
 
     // Expand the original five-bit colour bin centre to RGBA on Apple Silicon.
     private static func rgb(_ code:UInt32)->UInt32 {
         0x040404 | (code & 31)<<3 | (code & 992)<<6 | (code & 31744)<<9
+    }
+
+    // Index v2 keeps the main plane at one byte per pixel. Only exceptions
+    // need a separate alpha and RGB15 value. Pairing adjacent rows improves
+    // locality for artwork with repeated 2x2 details.
+    private func indexed(_ page:Data,_ start:Int,_ w:Int,_ h:Int)->Data? {
+        let n=w*h,base=start+4,opacity=base+n
+        guard palette.count==2295,opacity<=page.count else { return nil }
+        var rgba=Data(count:4*n)
+        let valid=rgba.withUnsafeMutableBytes { dest in
+            page.withUnsafeBytes { source -> Bool in
+                let count=Int(source.loadUnaligned(fromByteOffset:start,as:UInt32.self).littleEndian)
+                guard count<=n,opacity+3*count<=source.count else { return false }
+                let src=source.bindMemory(to:UInt8.self)
+                let out=dest.bindMemory(to:UInt32.self)
+                var tail=opacity+3*count,rare=0
+                @inline(__always) func decode(_ i:Int,_ position:Int)->Bool {
+                    let key=Int(src[base+i])
+                    if key<=246 {
+                        out[position]=palette[key]
+                    } else if key==255 {
+                        guard rare<count else { return false }
+                        let p=opacity+count+2*rare
+                        let color=UInt32(src[p]) | UInt32(src[p+1])<<8
+                        out[position]=Self.rgb(color) | UInt32(src[opacity+rare])<<24
+                        rare+=1
+                    } else {
+                        guard tail<src.count else { return false }
+                        out[position]=palette[247+((key-247)<<8)+Int(src[tail])]
+                        tail+=1
+                    }
+                    return true
+                }
+                if h%2==0 {
+                    for y in stride(from:0,to:n,by:2*w) {
+                        for x in 0..<w {
+                            let i=y+2*x
+                            guard decode(i,y+x),decode(i+1,y+w+x) else { return false }
+                        }
+                    }
+                } else {
+                    for i in 0..<n where !decode(i,i) { return false }
+                }
+                return rare==count
+            }
+        }
+        return valid ? rgba : nil
     }
 
     func pixels(_ id:Int)->Data? {
@@ -151,7 +200,8 @@ final class Frames {
             guard start+4*n<=page.count else { return nil }
             return page.subdata(in:start..<(start+4*n))
         }
-        guard page[b[1]]==1 else { return nil }
+        if page[b[1]]==2 { return indexed(page,start,b[2],b[3]) }
+        guard page[b[1]]==1,palette.count==255,start+2*n<=page.count else { return nil }
         var rgba=Data(count:n*4)
         let valid=rgba.withUnsafeMutableBytes { dest in
             page.withUnsafeBytes { source -> Bool in

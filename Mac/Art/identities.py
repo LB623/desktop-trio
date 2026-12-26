@@ -252,6 +252,18 @@ def _jacket(aliu,x,y,roll,yaw,offset=0):
     p.end()
 
 
+def install_art(key):
+    """Resolve the short animation-bank key to one character and costume."""
+    who,skin={'night':('dali','night'),'star':('xiaoman','night')}.get(key,(key,'classic'))
+    if who=='xiaoman':
+        import xiaoman
+        xiaoman.install(skin)
+    else:
+        install(who)
+        if skin=='night':night.night_shift()
+    return who,skin
+
+
 def install(characterID):
     """Choose one drawing set for the next render, restoring Dali on request."""
     rgba,tint=_original[:2]

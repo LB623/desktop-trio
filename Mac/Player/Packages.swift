@@ -93,6 +93,10 @@ struct ActorPackage {
     let skins: [Skin]
     let hasCrate: Bool
     var standard: Skin { skins[0] }
+    var firstShow:Double {
+        guard standard.toy != nil else { return .infinity }
+        return ["dali":13,"aliu":10,"laojiao":16][characterID] ?? 19
+    }
     func skin(_ id: String?) -> Skin? { skins.first { $0.skinID==id } }
 }
 
@@ -125,7 +129,7 @@ struct Cast {
     private struct Character: Decodable {
         struct Outfit: Decodable {
             let skinID, title, rig: String
-            let from: String?
+            let from, art: String?
         }
         let characterID, name, defaultSkinID: String
         let abilities: [String]
@@ -166,7 +170,7 @@ struct Cast {
                         throw CocoaError(.fileReadCorruptFile)
                     }
                     atlases[url]=atlas
-                    let key=entry.characterID=="dali" && look.skinID=="night" ? "night" : entry.characterID
+                    let key=look.art ?? entry.characterID
                     let pack=resources.appendingPathComponent("Toys").appendingPathComponent(key)
                     var skin=Skin(skinID:look.skinID,title:look.title,rig:look.rig,atlas:atlas)
                     if FileManager.default.fileExists(atPath:pack.path) { skin.toy=try ToyBook(pack) }

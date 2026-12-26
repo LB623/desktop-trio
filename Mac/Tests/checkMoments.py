@@ -25,7 +25,7 @@ def check(parts,idx,hold=False):
         if hold:assert not p['name'].startswith('prop_')
 
 frames=sprites=0
-for skin in ('dali','night','aliu','laojiao'):
+for skin in sorted(folder.name for folder in (path/'Resources/Moments').iterdir() if folder.is_dir()):
     for key in ('coffee','cell','type','heat','cinema'):
         b=path/'Resources/Moments'/skin/key
         for f in b.rglob('*'):

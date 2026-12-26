@@ -192,7 +192,7 @@ def _keyboard(who,i,s,bounce):
     p.box('736f91',-25.5,-9.12,51,17.9,2.48,1.03)
     p.line('c0cee2',1.34,-23,-8,(23,-8))
     p.line('998aa1',.82,-22,10,(20,10))
-    accent={'dali':'ffb832','aliu':'6ee8de','laojiao':'ff8260'}[who]
+    accent={'dali':'ffb832','aliu':'6ee8de','laojiao':'ff8260','xiaoman':'e196ff'}[who]
     for j in range(3):
         for n in range(10):
             x=-21.6+n*4.8

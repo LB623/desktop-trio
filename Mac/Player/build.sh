@@ -13,7 +13,10 @@ for file in Moments/{dali,night,aliu,laojiao}/{type,cinema,cell,heat,coffee}/{tr
     fi
 done
 
-for file in Hatch/{dali,night,aliu,laojiao,props}/{tracks.json,poses.bin,index.json}; do
+for file in Hatch/{dali,night,aliu,laojiao,props}/{tracks.json,poses.bin,index.json} \
+    Characters/xiaoman/Skins/{classic,night}/{scene.json,anchors.json,hit.bin,index.json,poses.bin} \
+    Characters/xiaoman/{character,behavior}.json \
+    {Toys/{xiaoman,star},Moments/{xiaoman,star}/{type,cinema,cell,heat,coffee}}/{tracks.json,timing.json,poses.bin,index.json,Pickup/tracks.json,Pickup/poses.bin,Pickup/index.json}; do
     test -s "$assets/$file" || { echo "缺少资源 $assets/$file" >&2; exit 1; }
 done
 mkdir -p "$contents/MacOS" "$contents/Resources"
@@ -31,8 +34,8 @@ cat >"$contents/Info.plist" <<'PLIST'
     <key>CFBundleIdentifier</key><string>local.dixianasa.workmates</string>
     <key>CFBundleExecutable</key><string>VisitLive</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleVersion</key><string>15</string>
-    <key>CFBundleShortVersionString</key><string>1.15</string>
+    <key>CFBundleVersion</key><string>16</string>
+    <key>CFBundleShortVersionString</key><string>1.16</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>

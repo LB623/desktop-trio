@@ -169,7 +169,7 @@ private func single(_ cast:Cast,_ k:Visit,_ reverse:Bool,_ slow:Bool) throws {
 private func relay(_ cast:Cast) throws {
     let c=try Clock(cast,guest:true)
     let guest=c["xiaoman"]
-    check(!guest.acceptsVisits && guest.actor.skins.allSatisfy { $0.visits==nil },"borrowed costume can impersonate sender")
+    check(!guest.acceptsVisits && guest.actor.skins.allSatisfy { $0.visits==nil },"guest cannot impersonate a sender")
     let list=Visit.allCases
     check(c.visits.request(list),"relay queue")
     let outsider=c["aliu"]

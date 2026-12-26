@@ -2,11 +2,11 @@ import Foundation
 import SpriteKit
 import Metal
 
-private let w=1280,h=552
-private func require(_ condition:Bool,_ why:String) {
+let w=1280,h=552
+func require(_ condition:Bool,_ why:String) {
     if !condition { FileHandle.standardError.write(Data("FAIL \(why)\n".utf8));exit(1) }
 }
-private final class Surface {
+final class Surface {
     let renderer:SKRenderer
     let pass=MTLRenderPassDescriptor()
     let texture:MTLTexture
@@ -67,6 +67,10 @@ private final class Surface {
         let name=args[2]
         let table=name=="table"
         let cast=try Cast(resources:res)
+        if name=="guest" {
+            try guestFilm(cast,res,log:args[3])
+            return
+        }
         let ids=Theatre.company
         let plan:[Act]
         switch name {

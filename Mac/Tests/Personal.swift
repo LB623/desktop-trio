@@ -138,7 +138,7 @@ private func independence(_ cast:Cast,_ out:URL) throws {
             if tick==112 { guest.stage.pause(true) }
             if tick==212 { guest.stage.pause(false) }
             if tick==360 { guest.stage.face(left:true) }
-            if tick==590 { require(guest.stage.wear("classic"),"guest change") }
+            if tick==590 { require(guest.stage.wear("night"),"guest change") }
             if tick==650 { guest.click(42,15) }
             for r in group+more { r.advance() }
             for i in trio.indices {

@@ -164,7 +164,7 @@ final class Stage: SKScene {
          choose: @escaping (ClosedRange<Double>) -> Double = { Double.random(in:$0) }) {
         self.actor=actor
         dream=DreamBubble(actor.characterID,book:props.dreams)
-        nextPlay=["dali":13,"aliu":10,"laojiao":16][actor.characterID] ?? .infinity
+        nextPlay=actor.firstShow
         skin=actor.skin(skinID) ?? actor.standard
         let spec=skin.atlas.clip
         let visible=actor.hasCrate && showBox
@@ -493,7 +493,7 @@ final class Stage: SKScene {
         toy.end()
         toy.clearTools()
         pendingToy=false
-        nextPlay=["dali":13,"aliu":10,"laojiao":16][actor.characterID] ?? .infinity
+        nextPlay=actor.firstShow
         dream.clear()
         dream.discardFade()
         state=Interaction(clips:clip.clips,behavior:actor.behavior,showBox:old.boxEnabled,

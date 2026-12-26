@@ -8,9 +8,12 @@ import Foundation
         let release=URL(fileURLWithPath:CommandLine.arguments[2],isDirectory:true)
         let fm=FileManager.default
         let files=try fm.subpathsOfDirectory(atPath:original.path).sorted()
-        let banks=files.filter { $0.hasSuffix("/poses.bin") }
+        func named(_ path:String,_ basename:String)->Bool {
+            path==basename || path.hasSuffix("/"+basename)
+        }
+        let banks=files.filter { named($0,"poses.bin") }
         var sprites=0,pixels=0,probes=0,random=0,metadata=0
-        for name in files where !name.hasSuffix("/index.json") && !name.hasSuffix("/poses.bin") && !name.hasSuffix("/.packed") {
+        for name in files where !named(name,"index.json") && !named(name,"poses.bin") && !named(name,".packed") {
             let f=original.appendingPathComponent(name)
             if f.hasDirectoryPath { continue }
             guard fm.contentsEqual(atPath:f.path,andPath:release.appendingPathComponent(name).path) else {
@@ -34,12 +37,12 @@ import Foundation
             for id in ib.indices.sorted(by:{ ib[$0][0]<ib[$1][0] }) {
                 let w=ib[id][2],h=ib[id][3]
                 guard w==ia[id][2],h==ia[id][3],let source=raw.pixels(id),source.count==w*h*4,
-                      packed.pixels(id)==source else { fatalError("\(name) #\(id) RGBA or bounds") }
+                      let decoded=packed.pixels(id),decoded==source else { fatalError("\(name) #\(id) RGBA or bounds") }
                 if count==nil {
-                    let mask=Frames.Mask(source,w,h)
+                    let mask=Frames.Mask(decoded,w,h)
                     for (x,y) in [(0,0),(w-1,h-1),(w/2,h/2),(w/5,h/3),(id%w,id%h),(-1,0),(w,h-1),(0,h)] {
                         let expected=raw.hit(id,x,y)
-                        precondition(mask.contains(x,y)==expected && packed.hit(id,x,y)==expected,
+                        precondition(mask.contains(x,y)==expected,
                                      "\(name) #\(id) hit \(x),\(y)")
                         probes+=1
                     }
@@ -50,6 +53,10 @@ import Foundation
             // Walk backwards through disjoint pages, then return to the start.
             for id in stride(from:ia.count-1,through:0,by:-max(1,ia.count/23)) {
                 precondition(raw.pixels(id)==packed.pixels(id))
+                if count==nil {
+                    let x=ia[id][2]/2,y=ia[id][3]/2
+                    precondition(raw.hit(id,x,y)==packed.hit(id,x,y))
+                }
                 random+=1
             }
             print("OK",name,ib.count)

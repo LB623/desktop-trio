@@ -12,14 +12,14 @@ for f in Player/*.swift; do
     esac
     src+=("$f")
 done
-swiftc -j 6 -O -swift-version 5 -parse-as-library "${src[@]}" Tests/DeskFilm.swift -o "$work/play"
+swiftc -j 6 -O -swift-version 5 -parse-as-library "${src[@]}" Tests/{DeskFilm,GuestFilm}.swift -o "$work/play"
 if [ "$#" -eq 0 ]; then
     set -- typing cinema power heat table drag
 fi
 {
     echo "$work"
     shasum -a 256 "$app/MacOS/VisitLive"
-    shasum -a 256 "${src[@]}" Tests/DeskFilm.swift > "$out/离屏源码.sha256"
+    shasum -a 256 "${src[@]}" Tests/{DeskFilm,GuestFilm}.swift > "$out/离屏源码.sha256"
     for mode in "$@"; do
         echo "$mode"
         "$work/play" "$app/Resources" "$mode" "$out/$mode.csv" 2>"$out/$mode.log" |

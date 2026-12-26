@@ -10,9 +10,7 @@ modules={'type':'showtime','cinema':'showtime','heat':'voltage','cell':'voltage'
 
 def pack(key,skin):
     art=importlib.import_module(modules[key])
-    who='dali' if skin=='night' else skin
-    identities.install(who)
-    if skin=='night':identities.night.night_shift()
+    who,_=identities.install_art(skin)
     folder=res/'Moments'/skin/key
     length,branch,peak=art.TIMING[key]
     bank=Bank(folder)

@@ -1,9 +1,9 @@
 {
   "characterID": "xiaoman", "name": "小满",
   "abilities": [],
-  "defaultSkinID": "night",
+  "defaultSkinID": "classic",
   "skins": [
-    { "skinID": "night", "title": "薄荷夜班", "rig": "worker", "from": "dali" },
-    { "skinID": "classic", "title": "黄帽工装", "rig": "worker", "from": "dali" }
+    { "skinID": "classic", "title": "花扣工装", "rig": "worker" },
+    { "skinID": "night", "title": "星灯夜班", "rig": "worker", "art": "star" }
   ]
 }

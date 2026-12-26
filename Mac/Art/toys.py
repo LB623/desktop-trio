@@ -3,13 +3,14 @@ from archive import res,Bank,dump
 from importlib import import_module
 import sys
 
+def performance(ident):
+    return import_module({'dali':'forge','aliu':'gum','laojiao':'glider','xiaoman':'firefly'}[ident])
+
+
 def pack(who):
     import identities
-    ident='dali' if who=='night' else who
-    identities.install(ident)
-    import ink,night
-    if who=='night':night.night_shift()
-    art=import_module({'dali':'forge','aliu':'gum','laojiao':'glider'}[ident])
+    ident,_=identities.install_art(who)
+    art=performance(ident)
     folder=res/'Toys'/who
     bank=Bank(folder)
     tracks={}

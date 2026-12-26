@@ -26,9 +26,7 @@ py=Art/.venv/bin/python
 if [[ $# == 0 ]]; then
     "$py" Art/render.py
 else
-    for skin in dali night aliu laojiao props; do
-        "$py" Art/hatch.py "$skin"
-    done
+    "$py" Art/render.py --from-1.13
 fi
 "$py" Art/compact.py
 echo "Mac/Resources 已就绪"
