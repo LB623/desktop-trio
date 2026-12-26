@@ -6,6 +6,7 @@ import Compression
 final class Frames {
     private struct Sheet:Decodable {
         let version:Int
+        let lane:Int?
         let pages:[[Int]]
         let palette:[Int]
     }
@@ -13,6 +14,7 @@ final class Frames {
     private let index:[[Int]]
     private let pages:[[Int]]
     private let palette:[UInt32]
+    private let lane:Int
     private let cache=NSCache<NSNumber,Tile>()
     private let layered:Bool
     // The active layer pins only one bit per texel. A contact glint can
@@ -60,27 +62,63 @@ final class Frames {
     private var lastDrawn = -1
     let order:[Int]
 
+    // Costume pairs share compressed pages, never file paths from JSON.
+    // Resolve just the supported siblings while retaining each skin's palette.
+    private static func classic(_ path:URL) throws ->URL {
+        let folder=path.standardizedFileURL
+        let parent=folder.deletingLastPathComponent()
+        if folder.lastPathComponent=="night" {
+            if parent.lastPathComponent=="Skins",
+               ["dali","xiaoman"].contains(parent.deletingLastPathComponent().lastPathComponent),
+               parent.deletingLastPathComponent().deletingLastPathComponent().lastPathComponent=="Characters" {
+                return parent.appendingPathComponent("classic")
+            }
+            if ["Show","Events","Hatch"].contains(parent.lastPathComponent) {
+                return parent.appendingPathComponent("dali")
+            }
+        }
+        let pickup=folder.lastPathComponent=="Pickup"
+        let base=pickup ? parent:folder
+        let owner=base.deletingLastPathComponent()
+        let root=owner.deletingLastPathComponent()
+        func role(_ name:String)->String? { ["night":"dali","star":"xiaoman"][name] }
+        let url:URL
+        if owner.lastPathComponent=="Toys",let key=role(base.lastPathComponent) {
+            url=owner.appendingPathComponent(key)
+        } else if let key=role(owner.lastPathComponent),
+            (root.lastPathComponent=="Moments" && ["type","cinema","heat","cell","coffee"].contains(base.lastPathComponent)) ||
+            (root.lastPathComponent=="Visits" && key=="dali" && ["send","catch","reply"].contains(base.lastPathComponent)) {
+            url=root.appendingPathComponent(key).appendingPathComponent(base.lastPathComponent)
+        } else { throw CocoaError(.fileReadCorruptFile) }
+        return pickup ? url.appendingPathComponent("Pickup"):url
+    }
+
     init(_ folder: URL, count: Int? = nil) throws {
         layered=count==nil
-        bytes=try Data(contentsOf:folder.appendingPathComponent("poses.bin"),options:.alwaysMapped)
         let decoder=JSONDecoder()
         let blocks=try decoder.decode([[Int]].self,from:Data(contentsOf:folder.appendingPathComponent("index.json")))
-        let length=bytes.count
         let header=folder.appendingPathComponent("pages.json")
+        let sheet=FileManager.default.fileExists(atPath:header.path)
+            ? try decoder.decode(Sheet.self,from:Data(contentsOf:header)):nil
+        lane=sheet?.lane ?? 0
+        let source=lane==1 ? try Self.classic(folder):folder
+        bytes=try Data(contentsOf:source.appendingPathComponent("poses.bin"),options:.alwaysMapped)
+        let length=bytes.count
+        guard length>0 else { throw CocoaError(.fileReadCorruptFile) }
         let sheets:[[Int]]
-        if FileManager.default.fileExists(atPath:header.path) {
-            let sheet=try decoder.decode(Sheet.self,from:Data(contentsOf:header))
+        if let sheet {
             guard !sheet.pages.isEmpty,
-                  (sheet.version==1 && sheet.palette.count==255) ||
-                  (sheet.version==2 && sheet.palette.count==2294),
+                  (sheet.version==1 && sheet.palette.count==255 && sheet.lane==nil) ||
+                  (sheet.version==2 && sheet.palette.count==2294 && sheet.lane==nil) ||
+                  (sheet.version==3 && sheet.palette.count==8414 && (sheet.lane==0 || sheet.lane==1)),
                   sheet.palette.allSatisfy({ (0..<32768).contains($0) }),
                   sheet.pages.allSatisfy({ p in
                       p.count==3 && p[0]>=0 && (1...length).contains(p[1]) &&
                       p[0]<=length-p[1] && (1...2_097_152).contains(p[2])
                   }) else { throw CocoaError(.fileReadCorruptFile) }
             sheets=sheet.pages
-            if sheet.version==2 {
-                // Codes 1...246 index opaque colours. Slot zero is the exact
+            if sheet.version>=2 {
+                // Low codes index opaque colours. Slot zero is the exact
                 // transparent bin centre and preserves its invisible RGB.
                 palette=[0x00040404]+sheet.palette.map { 0xff000000 | Self.rgb(UInt32($0)) }
             } else { palette=sheet.palette.map { Self.rgb(UInt32($0)) } }
@@ -144,23 +182,24 @@ final class Frames {
         0x040404 | (code & 31)<<3 | (code & 992)<<6 | (code & 31744)<<9
     }
 
-    // Index v2 keeps the main plane at one byte per pixel. Only exceptions
-    // need a separate alpha and RGB15 value. Pairing adjacent rows improves
-    // locality for artwork with repeated 2x2 details.
+    // v2 and v3 use one byte per pixel plus alpha and RGB15 exceptions.
+    // In a paired page, both skins share codes but have their own exceptions.
     private func indexed(_ page:Data,_ start:Int,_ w:Int,_ h:Int)->Data? {
-        let n=w*h,base=start+4,opacity=base+n
-        guard palette.count==2295,opacity<=page.count else { return nil }
+        let paired=palette.count==8415,limit=paired ? 222:246
+        let n=w*h,base=start+4
+        guard base+n<=page.count else { return nil }
         var rgba=Data(count:4*n)
         let valid=rgba.withUnsafeMutableBytes { dest in
             page.withUnsafeBytes { source -> Bool in
                 let count=Int(source.loadUnaligned(fromByteOffset:start,as:UInt32.self).littleEndian)
-                guard count<=n,opacity+3*count<=source.count else { return false }
+                let opacity=base+n+3*count*lane
+                var tail=base+n+(paired ? 6:3)*count,rare=0
+                guard count<=n,tail<=source.count else { return false }
                 let src=source.bindMemory(to:UInt8.self)
                 let out=dest.bindMemory(to:UInt32.self)
-                var tail=opacity+3*count,rare=0
                 @inline(__always) func decode(_ i:Int,_ position:Int)->Bool {
                     let key=Int(src[base+i])
-                    if key<=246 {
+                    if key<=limit {
                         out[position]=palette[key]
                     } else if key==255 {
                         guard rare<count else { return false }
@@ -170,7 +209,7 @@ final class Frames {
                         rare+=1
                     } else {
                         guard tail<src.count else { return false }
-                        out[position]=palette[247+((key-247)<<8)+Int(src[tail])]
+                        out[position]=palette[limit+1+((key-limit-1)<<8)+Int(src[tail])]
                         tail+=1
                     }
                     return true
@@ -200,7 +239,14 @@ final class Frames {
             guard start+4*n<=page.count else { return nil }
             return page.subdata(in:start..<(start+4*n))
         }
-        if page[b[1]]==2 { return indexed(page,start,b[2],b[3]) }
+        if page[b[1]]==4 && palette.count==8415 {
+            guard start+8*n<=page.count else { return nil }
+            let offset=start+4*n*lane
+            return page.subdata(in:offset..<(offset+4*n))
+        }
+        if (page[b[1]]==2 && palette.count==2295) || (page[b[1]]==3 && palette.count==8415) {
+            return indexed(page,start,b[2],b[3])
+        }
         guard page[b[1]]==1,palette.count==255,start+2*n<=page.count else { return nil }
         var rgba=Data(count:n*4)
         let valid=rgba.withUnsafeMutableBytes { dest in

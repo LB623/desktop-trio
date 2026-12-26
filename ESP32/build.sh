@@ -23,5 +23,7 @@ else
         "$python" -m pip install 'platformio==6.2.0'
     fi
 fi
-"$python" -m platformio run -e keyes --disable-auto-clean
+# Set PlatformIO's normal project checksum on the first build. Otherwise
+# the metadata query below treats the just-built images as stale.
+"$python" -m platformio run -e keyes
 exec "$python" tools/firmware.py

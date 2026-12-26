@@ -6,8 +6,18 @@ assets="${1:-$src/../Resources}"
 app="${2:-$src/../底下那仨.app}"
 contents="$app/Contents"
 
+ready() {
+    test -s "$1" && return 0
+    # Release builds store the two costumes in the first bank. Only
+    # the secondary lane can have an empty poses.bin placeholder.
+    local header="${1%/*}/pages.json"
+    [[ "$1" == */poses.bin && -f "$1" && -s "$header" ]] &&
+        [[ "$(plutil -extract version raw -o - "$header")" == 3 &&
+           "$(plutil -extract lane raw -o - "$header")" == 1 ]]
+}
+
 for file in Moments/{dali,night,aliu,laojiao}/{type,cinema,cell,heat,coffee}/{tracks.json,poses.bin,timing.json,index.json,Pickup/tracks.json,Pickup/poses.bin,Pickup/index.json} Visits/{dali,night,aliu,laojiao}/{send,catch,reply}/{tracks.json,socket.json,poses.bin,Pickup/tracks.json} Visits/air/{tracks.json,poses.bin} Toys/{dali,night,aliu,laojiao}/Pickup/{tracks.json,index.json,poses.bin} Dreams/tracks.json Toys/dali/tracks.json Toys/night/tracks.json Toys/aliu/tracks.json Toys/laojiao/tracks.json Events/dali/tracks.json Events/night/tracks.json Events/aliu/tracks.json Events/laojiao/tracks.json Events/props/tracks.json roster.json Props/crate.png Props/sleep.png Show/props/tracks.json Show/aliu/height.json Show/laojiao/poses.bin Characters/aliu/character.json Characters/laojiao/character.json; do
-    if ! test -s "$assets/$file"; then
+    if ! ready "$assets/$file"; then
         echo "缺少资源 $assets/$file" >&2
         exit 1
     fi
@@ -17,7 +27,7 @@ for file in Hatch/{dali,night,aliu,laojiao,props}/{tracks.json,poses.bin,index.j
     Characters/xiaoman/Skins/{classic,night}/{scene.json,anchors.json,hit.bin,index.json,poses.bin} \
     Characters/xiaoman/{character,behavior}.json \
     {Toys/{xiaoman,star},Moments/{xiaoman,star}/{type,cinema,cell,heat,coffee}}/{tracks.json,timing.json,poses.bin,index.json,Pickup/tracks.json,Pickup/poses.bin,Pickup/index.json}; do
-    test -s "$assets/$file" || { echo "缺少资源 $assets/$file" >&2; exit 1; }
+    ready "$assets/$file" || { echo "缺少资源 $assets/$file" >&2; exit 1; }
 done
 mkdir -p "$contents/MacOS" "$contents/Resources"
 xcrun swiftc -parse-as-library -swift-version 5 -O -target "$(uname -m)-apple-macos13.0" \
@@ -34,8 +44,8 @@ cat >"$contents/Info.plist" <<'PLIST'
     <key>CFBundleIdentifier</key><string>local.dixianasa.workmates</string>
     <key>CFBundleExecutable</key><string>VisitLive</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleVersion</key><string>17</string>
-    <key>CFBundleShortVersionString</key><string>1.17</string>
+    <key>CFBundleVersion</key><string>18</string>
+    <key>CFBundleShortVersionString</key><string>1.18</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>

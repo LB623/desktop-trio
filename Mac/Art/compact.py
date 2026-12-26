@@ -15,9 +15,33 @@ from archive import dump
 # A page fits a handful of neighbouring full-size characters. No full bank
 # needs to be expanded to answer a single click or draw one pose.
 PAGE = 1024 * 1024
-SCHEMA = 2
-DIRECT = 246
-COLORS = DIRECT + 8*256
+
+
+def partners(root):
+    # Only these outfits share a rig. No resource file carries a path.
+    for classic,night in [('dali','night'),('xiaoman','star')]:
+        skins = root/'Characters'/classic/'Skins'
+        yield skins/'classic',skins/'night'
+        for suffix in ('','Pickup'):
+            yield root/'Toys'/classic/suffix,root/'Toys'/night/suffix
+            for name in ('type','cinema','heat','cell','coffee'):
+                yield root/'Moments'/classic/name/suffix,root/'Moments'/night/name/suffix
+    for group in ('Events','Show','Hatch'):
+        yield root/group/'dali',root/group/'night'
+    for name in ('send','catch','reply'):
+        for suffix in ('','Pickup'):
+            yield root/'Visits'/'dali'/name/suffix,root/'Visits'/'night'/name/suffix
+
+
+def compatible(a,b):
+    # A change in deduplication or crop size must fall back to two v2 banks.
+    name = 'order.json' if (a/'order.json').exists() else 'tracks.json'
+    if not (b/name).is_file() or (a/name).read_bytes()!=(b/name).read_bytes():
+        return False
+    def sizes(folder):
+        return [tile[2:] for tile in json.loads((folder/'index.json').read_bytes())]
+    shapes = sizes(a)
+    return shapes==sizes(b) and all(1+8*w*h<=PAGE for w,h in shapes)
 
 
 def order(folder, count):
@@ -35,60 +59,105 @@ def order(folder, count):
     return sorted(range(count), key=keys.__getitem__)
 
 
-def encode(source, target, quality=6):
-    blocks = json.loads((source/'index.json').read_bytes())
-    data = (source/'poses.bin').read_bytes()
-    masks = not (source/'order.json').exists()
+class Original:
+    def __init__(self,folder):
+        self.folder = folder
+        self.blocks = json.loads((folder/'index.json').read_bytes())
+        self.data = (folder/'poses.bin').read_bytes()
+        self.masks = not (folder/'order.json').exists()
 
-    def read(i):
-        start,n,w,h = blocks[i]
+    def read(self,i):
+        start,n,w,h = self.blocks[i]
         end = start+n
-        raw = zlib.decompress(data[start:end],-15)
+        raw = zlib.decompress(self.data[start:end],-15)
         assert len(raw) == w*h*4
         pixels = np.frombuffer(raw,dtype='<u4')
-        if masks:
+        if self.masks:
             alpha = pixels >> 24
             mask = np.packbits(alpha>=16,bitorder='little').tobytes()
-            assert data[end:end+len(mask)] == mask, (source,i)
-        return raw,pixels
+            assert self.data[end:end+len(mask)] == mask, (self.folder,i)
+        return pixels
 
-    def color(pixels):
-        return ((pixels>>3)&31) | ((pixels>>6)&992) | ((pixels>>9)&31744)
 
-    def indexed(pixels,w,h):
+def color(pixels):
+    return ((pixels>>3)&31) | ((pixels>>6)&992) | ((pixels>>9)&31744)
+
+
+def palette_for(banks,slots):
+    count = len(banks[0].blocks)
+    samples = range(0,count,max(1,count//80))
+    if len(banks)==1:
+        frequency = np.zeros(32768,dtype=np.int64)
+        for i in samples:
+            pixels = banks[0].read(i)
+            frequency += np.bincount(color(pixels[(pixels>>24)==255]),minlength=len(frequency))
+        palette = np.argsort(-frequency,kind='stable')[:slots]
+        lookup = np.full(len(frequency),slots,np.uint16)
+        lookup[palette] = np.arange(slots,dtype=np.uint16)
+        return palette,lookup.__getitem__
+
+    # Count only observed pairs. A dense table of all possible pairs would
+    # require 2^30 entries even for a bank with just a few thousand colours.
+    pairs = []
+    for i in samples:
+        a,b = (bank.read(i) for bank in banks)
+        solid = ((a>>24)==255) & ((b>>24)==255)
+        pairs.append(color(a[solid]) | (color(b[solid])<<15))
+    values,freq = np.unique(np.concatenate(pairs),return_counts=True)
+    popular = values[np.argsort(-freq,kind='stable')[:slots]]
+    palette = np.zeros(slots,dtype='<u4')
+    palette[:len(popular)] = popular
+    ranks = np.argsort(palette,kind='stable').astype(np.uint16)
+    ordered = palette[ranks]
+
+    def find(rgb):
+        at = np.minimum(np.searchsorted(ordered,rgb),slots-1)
+        return np.where(ordered[at]==rgb,ranks[at],slots)
+
+    return palette,find
+
+
+def encode(source, target, quality=6, partner=None):
+    sources,targets = (source,),(target,)
+    if partner:
+        sources += (partner[0],)
+        targets += (partner[1],)
+    banks = [Original(folder) for folder in sources]
+    blocks = banks[0].blocks
+    version,direct = (3,222) if partner else (2,246)
+    slots = direct+(254-direct)*256
+    palette,lookup = palette_for(banks,slots)
+
+    def indexed(planes,w,h):
         # Pair adjacent rows in column order to keep repeated 2x2 details
         # together. An odd-height tile stays in its original row order.
         if h%2==0:
-            pixels = pixels.reshape(h//2,2,w).transpose(0,2,1).ravel()
-        rgb = color(pixels)
-        alpha = (pixels>>24).astype('u1')
-        ranks = lookup[rgb]
+            planes = [p.reshape(h//2,2,w).transpose(0,2,1).ravel() for p in planes]
+        rgb = color(planes[0])
+        solid = (planes[0]>>24)==255
         # 0 is the exact transparent bin centre. Other invisible colours
         # must survive too, so preserve them with the other exceptions.
-        clear = pixels==0x00040404
-        rare = ((alpha!=255) | (ranks>=COLORS)) & ~clear
-        extended = (ranks>=DIRECT) & (ranks<COLORS) & (alpha==255)
+        clear = planes[0]==0x00040404
+        if partner:
+            rgb |= color(planes[1])<<15
+            solid &= (planes[1]>>24)==255
+            clear &= planes[1]==0x00040404
+        ranks = lookup(rgb)
+        rare = (~solid | (ranks>=slots)) & ~clear
+        extended = (ranks>=direct) & (ranks<slots) & solid
         codes = (ranks+1).astype('u1')
         codes[clear] = 0
         codes[rare] = 255
-        # 1..246 index opaque colours directly. 247..254 supply the high
-        # bits of an extended index, with one low byte per extended pixel.
-        extra = ranks[extended]-DIRECT
-        codes[extended] = DIRECT+1+(extra>>8).astype('u1')
-        opacity = alpha[rare].tobytes()
-        return (b'\2'+len(opacity).to_bytes(4,'little')+codes.tobytes()+
-                opacity+rgb[rare].astype('<u2').tobytes()+extra.astype('u1').tobytes())
+        # Each lane has its own alpha and RGB15 exceptions. The codes and
+        # the low byte of each extended index are shared by both outfits.
+        extra = ranks[extended]-direct
+        codes[extended] = direct+1+(extra>>8).astype('u1')
+        parts = [bytes([version]),int(rare.sum()).to_bytes(4,'little'),codes.tobytes()]
+        for pixels in planes:
+            values = pixels[rare]
+            parts.extend(((values>>24).astype('u1').tobytes(),color(values).astype('<u2').tobytes()))
+        return b''.join(parts)+extra.astype('u1').tobytes()
 
-    # ink.render uses five bits per colour channel, centred in each bin.
-    # Check this for every tile. Composites and hand-inked scenes can use
-    # arbitrary RGBA and are stored verbatim instead.
-    frequency = np.zeros(32768,dtype=np.int64)
-    for i in range(0,len(blocks),max(1,len(blocks)//80)):
-        _,pixels = read(i)
-        frequency += np.bincount(color(pixels[pixels>>24==255]),minlength=len(frequency))
-    palette = np.argsort(-frequency,kind='stable')[:COLORS]
-    lookup = np.full(len(frequency),COLORS,np.uint16)
-    lookup[palette] = np.arange(COLORS,dtype=np.uint16)
     entries = [None]*len(blocks)
     pages = []
     page = bytearray()
@@ -104,15 +173,19 @@ def encode(source, target, quality=6):
             page.clear()
 
         for i in order(source,len(blocks)):
-            raw,pixels = read(i)
+            planes = [bank.read(i) for bank in banks]
             _,_,w,h = blocks[i]
-            if np.all((pixels & 0x070707)==0x040404):
-                tile = indexed(pixels,w,h)
+            # ink.render centres each five-bit colour bin. Preserve arbitrary
+            # RGBA composites verbatim, once if both outfits use the same art.
+            if all(np.all((pixels & 0x070707)==0x040404) for pixels in planes):
+                tile = indexed(planes,w,h)
+            elif partner and not np.array_equal(*planes):
+                tile = b'\4'+planes[0].tobytes()+planes[1].tobytes()
             else:
-                tile = b'\0'+raw
-            # Keep roughly the same number of poses per cold read as v1,
-            # even when the new representation uses half as many bytes.
-            cost = max(len(tile),2*w*h+1)
+                tile = b'\0'+planes[0].tobytes()
+            # A paired page expands more bytes per pose. Charge it a higher
+            # pixel budget to bound the latency of a cold, random pickup.
+            cost = max(len(tile),version*w*h+1)
             if len(tile)>PAGE:
                 raise ValueError(f'Tile exceeds the page limit: {source} {i}')
             if budget+cost > PAGE:
@@ -122,35 +195,60 @@ def encode(source, target, quality=6):
             page.extend(tile)
             budget += cost
         flush()
-    dump(target/'index.json',entries)
-    dump(target/'pages.json',dict(version=SCHEMA,palette=palette.tolist(),pages=pages))
+    for lane,folder in enumerate(targets):
+        folder.mkdir(parents=True,exist_ok=True)
+        if lane:
+            # Keep the derived path in the build tree when changing modes.
+            # The signed application can omit this empty placeholder.
+            (folder/'poses.bin').write_bytes(b'')
+        colors = (palette>>(lane*15)) & 32767
+        sheet = dict(version=version,palette=colors.tolist(),pages=pages)
+        if partner:
+            sheet['lane'] = lane
+        dump(folder/'index.json',entries)
+        dump(folder/'pages.json',sheet)
 
 
 def pack(job):
-    source,target,quality = job
-    # Keep incremental builds cheap. A changed layer or encoder invalidates
-    # its bank independently. The build omits the stamp from the signed app.
+    group,quality = job
+    # A changed costume invalidates both lanes of a shared page.
     digest = hashlib.sha256(Path(__file__).read_bytes())
-    digest.update(bytes([quality]))
-    for name in ('poses.bin','index.json','tracks.json'):
-        if (source/name).exists():
-            digest.update((source/name).read_bytes())
-    stamp = target/'.packed'
-    if (stamp.exists() and stamp.read_text()==digest.hexdigest() and
-            all((target/n).is_file() for n in ('poses.bin','index.json','pages.json'))):
+    digest.update(bytes([quality,len(group)]))
+    for source,_ in group:
+        for name in ('poses.bin','index.json','tracks.json','order.json'):
+            if (source/name).is_file():
+                with (source/name).open('rb') as stream:
+                    digest.update(hashlib.file_digest(stream,'sha256').digest())
+    def current(target,lane):
+        stamp = target/'.packed'
+        return (stamp.is_file() and stamp.read_text()==digest.hexdigest() and
+                all((target/n).is_file() for n in ('poses.bin','index.json','pages.json')) and
+                ((target/'poses.bin').stat().st_size==0)==(lane==1))
+    if all(current(target,i) for i,(_,target) in enumerate(group)):
         return
-    encode(source,target,quality)
-    stamp.write_text(digest.hexdigest())
-    print('Packed',target,flush=True)
+    # Invalidate old stamps first so an interrupted change of mode cannot
+    # cause a partial output to be accepted on the next build.
+    for _,target in group:
+        (target/'.packed').write_text('')
+    encode(*group[0],quality,group[1] if len(group)==2 else None)
+    for _,target in group:
+        (target/'.packed').write_text(digest.hexdigest())
+        print('Packed',target,flush=True)
 
 
 def compact(source,target,release=False):
     if source.resolve()==target.resolve():
         raise ValueError('Choose a separate destination')
     shutil.copytree(source,target,dirs_exist_ok=True,
-                    ignore=shutil.ignore_patterns('poses.bin','index.json','.DS_Store'))
+                    ignore=shutil.ignore_patterns('poses.bin','index.json','.packed','.DS_Store'))
     quality = 10 if release else 6
-    jobs = [(p.parent,target/p.parent.relative_to(source),quality) for p in sorted(source.rglob('poses.bin'))]
+    groups = {p.parent:[(p.parent,target/p.parent.relative_to(source))]
+              for p in sorted(source.rglob('poses.bin'))}
+    if release:
+        for classic,night in partners(source):
+            if classic in groups and night in groups and compatible(classic,night):
+                groups[classic].extend(groups.pop(night))
+    jobs = [(group,quality) for group in groups.values()]
     with ProcessPoolExecutor(max_workers=min(6,os.cpu_count() or 2)) as pool:
         list(pool.map(pack,jobs))
 
@@ -160,6 +258,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('source',type=Path,nargs='?',default=base/'Generated')
     parser.add_argument('target',type=Path,nargs='?',default=base.parent/'Resources')
-    parser.add_argument('--release',action='store_true',help='Use slower Brotli quality 10 for distribution')
+    parser.add_argument('--release',action='store_true',help='Share compatible costume pages and use Brotli quality 10')
     args = parser.parse_args()
     compact(args.source.resolve(),args.target.resolve(),args.release)

@@ -1011,4 +1011,3 @@ void render(const Snapshot &s, uint8_t *pixels) {
     }
 }
 }  // namespace pocket
-

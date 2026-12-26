@@ -5,6 +5,7 @@
 *.app/
 *.mkv
 *.zip
+*.dtpatch
 *.dSYM/
 __pycache__/
 .venv/
