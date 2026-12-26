@@ -8,6 +8,7 @@ import os
 import re
 import secrets
 import select
+import stat
 import struct
 import sys
 import termios
@@ -209,13 +210,64 @@ def candidate(name):
     return name.startswith(USB) and "/" not in name and name.isprintable()
 
 
+def usb_names():
+    # Inspect directory entries only. Never follow a link or open a candidate.
+    paths = set()
+    try:
+        for name in os.listdir("/dev"):
+            if not candidate(name):
+                continue
+            path = "/dev/" + name
+            with suppress(FileNotFoundError):  # unplugged during this scan
+                if stat.S_ISCHR(os.lstat(path).st_mode):
+                    paths.add(path)
+    except OSError as error:
+        raise Failure("无法读取 /dev 设备列表，请检查访问权限。未打开串口") from error
+    return paths
+
+
+def find():
+    baseline = previous = usb_names()
+    print(f"已有 {len(baseline)} 个 USB 串口候选，未确认板型")
+    for path in sorted(baseline):
+        print(path)
+    print("现在只接目标主板。等待 30 秒，不打开串口。按 Ctrl-C 退出", flush=True)
+    deadline = time.monotonic() + 30
+    repeats = 0
+    while True:
+        time.sleep(0.25)
+        if time.monotonic() >= deadline:
+            raise Failure("30 秒内没有稳定新增的 USB 串口候选。请检查数据线、USB 配件许可和串口驱动")
+        current = usb_names()
+        repeats = repeats + 1 if current == previous else 1
+        previous = current
+        # Settle the whole list together so a second interface can appear.
+        if repeats != 3 or current == baseline:
+            continue
+        added = current - baseline
+        baseline = current
+        if not added:
+            print(f"已移除串口，现有 {len(current)} 个候选。可以重新插入主板", flush=True)
+            continue
+        print(f"新增 {len(added)} 个 USB 串口候选，未确认板型")
+        for path in sorted(added):
+            print(path)
+        if len(added) > 1:
+            print("发现多个候选，未代选。请拔下目标主板，重跑 --find 后只接这块板")
+        return
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--find", action="store_true", help="先启动再插板，等 30 秒找新增候选，不打开串口")
     mode.add_argument("--listen", metavar="PORT", help="只听主板，不发串口数据。Ctrl-C 退出")
     mode.add_argument("--demo", metavar="PORT", help="点播六秒四人测试片并检查回执")
     args = parser.parse_args(argv)
     try:
+        if args.find:
+            find()
+            return 0
         path = args.listen if args.listen is not None else args.demo
         if path is None:
             names = sorted("/dev/" + name for name in os.listdir("/dev") if candidate(name))

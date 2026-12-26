@@ -1,5 +1,6 @@
 """Exercise the public probe modes on private PTYs and replay their poses with the board code."""
-from contextlib import redirect_stdout, redirect_stderr
+import builtins
+from contextlib import ExitStack, redirect_stdout, redirect_stderr
 import errno
 import io
 import os
@@ -7,11 +8,13 @@ from pathlib import Path
 import pty
 import select
 import signal
+import stat
 import struct
 import subprocess
 import sys
 import termios
 import time
+from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
@@ -25,13 +28,15 @@ PRIVATE = b"private serial chatter"
 def choices():
     names = ["cu.usbserial-a", "cu.usbmodem-b", "cu.SLAB_USBtoUART", "cu.wchusbserial", "cu.wchusb123"]
     fake = names + ["tty.usbserial-a", "cu.Bluetooth", "cu.other", "stdout"]
-    with patch.object(os, "open", side_effect=AssertionError), \
+    with patch.object(os, "open", side_effect=AssertionError), patch.object(os, "lstat", side_effect=AssertionError), \
             patch.object(os, "listdir", return_value=fake) as listing, redirect_stdout(io.StringIO()) as out:
         assert probe.main([]) == 0
-        listing.assert_called_once_with("/dev")
         assert out.getvalue().splitlines() == sorted("/dev/" + name for name in names)
         for args in (["--listen", PORT, "--demo", PORT], ["--listen", "/dev/cu.other"],
-                     ["--demo", PORT + "/../other"], ["--demo"]):
+                     ["--demo", PORT + "/../other"], ["--demo"], ["--find", PORT],
+                     ["--find", "--listen", PORT], ["--demo", PORT, "--find"],
+                     ["--find", "--port", PORT], ["--find", "--confirm", "ESP32"],
+                     ["--find", "--write"], ["--find", "--handshake"], ["--find", "--inspect"]):
             with redirect_stderr(io.StringIO()):
                 try:
                     probe.main(args)
@@ -39,6 +44,7 @@ def choices():
                     assert exc.code == 2
                 else:
                     assert False, args
+        listing.assert_called_once_with("/dev")
     for code, expected in ((errno.EACCES, "访问被拒"), (errno.EBUSY, "串口不可用"),
                            (errno.ENOENT, "连接已断开")):
         with patch.object(os, "open", side_effect=OSError(code, "offline")) as opened, \
@@ -46,6 +52,85 @@ def choices():
                 redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as err:
             assert probe.main(["--listen", PORT]) == 1 and expected in err.getvalue()
             assert opened.call_count == 1 and opened.call_args.args[0] == PORT
+
+
+def discovery():
+    names = {"A": "cu.usbserial-before", "B": "cu.usbmodem-new", "C": "cu.wchusbserial-other"}
+    noise = {"cu.usbserial-file": stat.S_IFREG, "cu.usbmodem-link": stat.S_IFLNK,
+             "cu.wchusb-dir": stat.S_IFDIR, "cu.usbserial-vanished": None}
+
+    def metadata(path):
+        name = path.removeprefix("/dev/")
+        assert path == "/dev/" + name
+        if name in names.values():
+            return terminal
+        if noise[name] is None:
+            raise FileNotFoundError
+        return SimpleNamespace(st_mode=noise[name])
+
+    # Each string is a directory snapshot. Repeat the final one until completion.
+    def run(rows, added="", message="", code=0):
+        now = 0
+
+        def wait(seconds):
+            nonlocal now
+            assert seconds == 0.25 and now < 30
+            now += seconds
+
+        def listing(folder):
+            assert folder == "/dev"
+            row = rows[min(int(now * 4), len(rows) - 1)]
+            if isinstance(row, BaseException):
+                raise row
+            return [names[k] for k in row] + list(noise) + ["tty.usbserial-a", "cu.other", "cu.usbmodem\n"]
+
+        folder = SimpleNamespace(listdir=listing, lstat=metadata)
+        clock = SimpleNamespace(monotonic=lambda: now, sleep=wait)
+        with patch.object(probe, "os", folder), patch.object(probe, "time", clock), \
+                redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as err:
+            assert probe.main(["--find"]) == code, (rows, out.getvalue(), err.getvalue())
+        result = out.getvalue()
+        assert message in result + err.getvalue(), (rows, result, err.getvalue())
+        initial = rows[0] if isinstance(rows[0], str) else ""
+        if isinstance(rows[0], str):
+            assert result.startswith(f"已有 {len(initial)} 个 USB 串口候选，未确认板型")
+        expected = ["/dev/" + name for group in (initial, added) for name in sorted(names[k] for k in group)]
+        assert [s for s in result.splitlines() if s.startswith("/dev/")] == expected, (rows, result)
+        if added:
+            assert f"新增 {len(added)} 个 USB 串口候选，未确认板型" in result
+            assert ("未代选" in result) == (len(added) > 1)
+        else:
+            assert "新增" not in result
+        return now
+
+    with ExitStack() as cleanup:
+        master, slave = pty.openpty()
+        cleanup.callback(os.close, master)
+        cleanup.callback(os.close, slave)
+        terminal = os.fstat(slave)
+        before = termios.tcgetattr(slave)
+        with ExitStack() as blocked:
+            for owner, methods in [(probe, ("port", "monitor", "send")), (builtins, ("open",)),
+                                   (io, ("open",)), (os, ("open", "read", "write")), (probe.fcntl, ("ioctl",)),
+                                   (termios, ("tcgetattr", "tcsetattr", "tcflush", "tcsendbreak"))]:
+                for method in methods:
+                    blocked.enter_context(patch.object(owner, method, side_effect=AssertionError(method)))
+            assert run(["", "B"], "B") == 0.75
+            run(["CA", "ABC", "BAC", "ACB"], "B")
+            run(["A", "BC"], "BC")
+            assert run(["A", "AB", "ACB", "ABC", "ACB"], "BC") == 1
+            assert run(["A", "AB", "ACB", "AB"], "B") == 1.25
+            run(["A", "", "", "", "A"], "A", "已移除串口")
+            run(["AB", "A", "A", "A", "AC"], "C", "已移除串口")
+            for rows in ([""], ["A"], ["A", ""], ["A", "", "", "A"], ["", "B", "B", ""], [""]*118 + ["B"]):
+                assert run(rows, message="30 秒内没有稳定新增", code=1) == 30
+            run([PermissionError()], message="无法读取 /dev", code=1)
+            run(["A", "AB", PermissionError()], message="无法读取 /dev", code=1)
+            run(["", "B", KeyboardInterrupt()], message="已停止", code=130)
+        assert termios.tcgetattr(slave) == before
+        assert not select.select([master, slave], [], [], 0)[0]
+    print("PASS --find snapshots, stable add/remove/replug, multiple, bounce, non-device, timeout, "
+          "denied, Ctrl-C, PTY unchanged, zero serial opens, bytes or control calls")
 
 
 def child(slave, mode):
@@ -277,6 +362,7 @@ if __name__ == "__main__":
     if len(sys.argv) != 2:
         raise SystemExit("Run Tests/check.sh to build the offline probe replay")
     choices()
+    discovery()
     listen()
     failures()
     demo()

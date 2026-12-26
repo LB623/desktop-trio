@@ -1,13 +1,40 @@
 """Run the actual six-second probe and Arduino loop through one private PTY."""
 from pathlib import Path
+from contextlib import redirect_stdout
 import csv
+import io
 import os
 import select
+import stat
 import subprocess
 import sys
 import time
+from types import SimpleNamespace
+from unittest.mock import patch
 
-from ProbeChecks import Board, probe
+from ProbeChecks import Board, PORT, probe
+
+
+def find_port(out):
+    # Simulate one hot-plug. Only the directory entries are fixtures. Capture
+    # the CLI's own output, and fail if the discovery path touches a serial port.
+    ticks = []
+    def listing(path):
+        assert path == "/dev"
+        return [] if len(ticks) < 8 else [PORT[5:]]
+    def metadata(path):
+        assert path == PORT
+        return SimpleNamespace(st_mode=stat.S_IFCHR)
+    devices = SimpleNamespace(listdir=listing, lstat=metadata)
+    clock = SimpleNamespace(monotonic=lambda: sum(ticks), sleep=ticks.append)
+    with patch.object(probe, "os", devices), patch.object(probe, "time", clock), \
+            patch.object(probe, "port", side_effect=AssertionError), redirect_stdout(io.StringIO()) as screen:
+        assert probe.main(["--find"]) == 0
+    lines = screen.getvalue().splitlines()
+    assert len(lines) == 4 and lines[-1] == PORT and ticks == [0.25]*10
+    assert lines[0].startswith("已有 0") and lines[2].startswith("新增 1")
+    (out / "find.txt").write_text(screen.getvalue())
+    print("PASS passive USB discovery, no port opened")
 
 
 def capture(exe, out):
@@ -81,4 +108,5 @@ def capture(exe, out):
 if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("Run without -O")
+    find_port(Path(sys.argv[2]))
     capture(Path(sys.argv[1]), Path(sys.argv[2]))

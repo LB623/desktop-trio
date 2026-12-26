@@ -21,6 +21,38 @@ font = "/System/Library/Fonts/STHeiti Medium.ttc"
 big, mid, small, label = [ImageFont.truetype(font, n) for n in (46, 28, 23, 20)]
 paper, gray, yellow = "#FFF2CB", "#B2C2D5", "#FFCB54"
 lcd = "#C2DFA7"
+intro = 0 if standalone else 200
+if intro:
+    log = (work / "find.txt").read_text().splitlines()
+    mono = ImageFont.truetype("/System/Library/Fonts/Menlo.ttc", 30)
+
+
+def discover(i):
+    picture = Image.new("RGB", (1280, 720), "#151B2D")
+    d = ImageDraw.Draw(picture)
+    d.text((74, 50), "口袋工地   /   插板前后", font=small, anchor="lm", fill=yellow)
+    d.text((1206, 50), "模拟设备名   ·   未连接实物", font=small, anchor="rm", fill=gray)
+    title = "先运行命令，再只接主板" if i < 63 else "认出新增的那一行"
+    d.text((74, 116), title, font=big, fill=paper, stroke_width=1, anchor="lm")
+    d.rounded_rectangle((64, 174, 1215, 512), 18, "#0B1221", "#384762", 3)
+    d.text((104, 233), "$ python3.11 tools/probe.py --find", font=mono, fill=paper, anchor="lm")
+    for j, line in enumerate(log[:2] if i < 63 else log):
+        d.text((104, 304+50*j), line, font=mono if j == 3 else mid,
+               fill=gray if j < 2 else lcd, anchor="lm")
+    if i < 63:
+        hint = "在源码的 ESP32 目录运行。看到提示后，插入 USB 数据线。"
+    elif i < 132:
+        hint = "这里只列候选，不会打开串口。多个候选时请核对，别逐个试。"
+    else:
+        hint = "下一段演示已核对板型、刷好固件、断电接屏后重新上电的效果。"
+    d.text((74, 578), hint, font=mid, fill=paper, anchor="lm")
+    d.line((74, 630, 1206, 630), "#35415B", 3)
+    d.line((74, 630, 74+1132*i//(intro+len(rows)-1), 630), yellow, 3)
+    d.text((74, 672), "候选端口无法确认板型和屏幕型号", font=label, fill=gray, anchor="lm")
+    d.text((1206, 672), "只读设备列表", font=label, fill=gray, anchor="rm")
+    return picture.tobytes()
+
+
 blank = Image.new("RGB", (1280, 720), "#151B2D")
 frame = ImageDraw.Draw(blank)
 frame.rounded_rectangle((64, 182, 1215, 520), 24, "#0B1221")
@@ -52,7 +84,7 @@ def captions(i, state, data):
         title = "03   表演结束，屏幕自动清空"
         hint = "等两秒，再从 Mac 菜单连接这块屏。"
     elif state["poses"] or state["hidden"]:
-        title = "02   四位工友，六秒钟轮流亮相"
+        title = "02   手动点播，四位工友轮流亮相"
         hint = "按一下外接键，终端应报一次。长按只记一次。"
     else:
         title = "01   先看四角和 USB 字样"
@@ -84,17 +116,17 @@ def render(i, state):
         count = f'{state["ms"]/1000:.2f} 秒      25 帧 / 秒'
     else:
         stage = "× " + str(state["clicks"]) if state["poses"] else "自检"
-        hint = "虚拟串口   /   115200   /   画面取自模拟屏幕显存"
+        hint = "另运行 python3.11 tools/probe.py --demo 指定端口，主动发送测试画面"
         count = f'画面帧数  {state["poses"]:03}       回执序号  {state["ack"]:03}'
     d.text((1205, 579), stage, font=small, fill=paper, anchor="rm")
     d.line((74, 630, 1206, 630), "#35415B", 3)
-    d.line((74, 630, 74+1132*i//(len(rows)-1), 630), yellow, 3)
+    d.line((74, 630, 74+1132*(intro+i)//(intro+len(rows)-1), 630), yellow, 3)
     d.text((74, 672), hint, font=label, fill=gray, anchor="lm")
     d.text((1205, 672), count, font=label, fill=gray, anchor="rm")
     return picture.tobytes()
 
 
-target = work / ("小满的彩蛋.mp4" if standalone else "小屏联调.mp4")
+target = work / ("小满的彩蛋.mp4" if standalone else "插板前后.mp4")
 cmd = ["ffmpeg", "-nostdin", "-v", "error", "-n", "-f", "rawvideo", "-pix_fmt", "rgb24",
        "-s", "1280x720", "-r", "25", "-i", "-", "-an", "-filter_complex_threads", "2",
        "-filter_complex", "[0:v]format=yuv420p,split[main][half];[half]setpts=2*N,fps=25:round=up[slow]"]
@@ -102,22 +134,25 @@ for key, path in (("main", target), ("slow", work / "半速.mp4")):
     cmd += ["-map", f"[{key}]", "-c:v", "libx264", "-crf", "12", "-preset", "fast",
             "-threads", "2", "-movflags", "+faststart", path]
 with subprocess.Popen(cmd, stdin=subprocess.PIPE) as proc:
+    for i in range(intro):
+        proc.stdin.write(discover(i))
     for i, row in enumerate(rows):
         proc.stdin.write(render(i, row))
     proc.stdin.close()
     assert proc.wait() == 0
-for path, count in ((target, len(rows)), (work / "半速.mp4", len(rows)*2)):
+for path, scale in ((target, 1), (work / "半速.mp4", 2)):
+    count = len(rows)*scale
     frames = subprocess.check_output(["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0",
                                       "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", path])
-    assert int(frames) == count
+    assert int(frames) == count+intro*scale
     grid = subprocess.check_output(["ffmpeg", "-nostdin", "-v", "error", "-xerror", "-i", path,
-        "-vf", "crop=1024:256:128:215:exact=1,scale=128:32:flags=neighbor", "-f", "rawvideo", "-pix_fmt", "gray", "-"])
+        "-vf", f"trim=start_frame={intro*scale},crop=1024:256:128:215:exact=1,scale=128:32:flags=neighbor",
+        "-f", "rawvideo", "-pix_fmt", "gray", "-"])
     assert len(grid)==128*32*count
-    scale = count // len(rows)
     threshold = bytes(int(i<120) for i in range(256))
     for i in range(count):
         pixels = grid[i*4096:(i+1)*4096].translate(threshold)
         data = ram[i//scale*512:(i//scale+1)*512]
         expected = bytes((data[128*(y//8)+x]>>(y%8))&1 for y in range(32) for x in range(128))
         assert pixels == expected, (path, i)
-    print("PASS", path.name, count, "frames,", len(grid), "LCD pixels")
+    print("PASS", path.name, int(frames), "frames,", len(grid), "LCD pixels")
