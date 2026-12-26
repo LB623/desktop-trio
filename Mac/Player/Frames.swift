@@ -14,12 +14,47 @@ final class Frames {
     private let bytes:Data
     private let shared:Data
     private let borrowed:Int
-    private let index:[[Int]]
+    // Read each four-integer index record into the same contiguous array.
+    // A separate heap allocation per pose used to outlive every visit.
+    private struct Block:Decodable {
+        let page,offset,width,height:Int
+        init(from decoder:Decoder) throws {
+            var row=try decoder.unkeyedContainer()
+            page=try row.decode(Int.self)
+            offset=try row.decode(Int.self)
+            width=try row.decode(Int.self)
+            height=try row.decode(Int.self)
+            guard row.isAtEnd else { throw CocoaError(.fileReadCorruptFile) }
+        }
+    }
+    private let index:[Block]
     private let pages:[[Int]]
     private let palette:[UInt32]
     private let neighbors:Neighbors?
     private let lane:Int
-    private let cache=NSCache<NSNumber,Tile>()
+    // Budget the recently used animations together. Keeping a separate
+    // 10 MiB allowance for every past scene retains entire costume changes.
+    private typealias Tiles=NSCache<NSNumber,Tile>
+    private static let recent:NSCache<NSObject,Tiles> = {
+        let store=NSCache<NSObject,Tiles>()
+        store.countLimit=14
+        return store
+    }()
+    private let bankKey=NSObject()
+
+    private func textures()->Tiles {
+        if let tiles=Self.recent.object(forKey:bankKey) { return tiles }
+        let tiles=Tiles()
+        tiles.totalCostLimit=2*1024*1024
+        Self.recent.setObject(tiles,forKey:bankKey)
+        return tiles
+    }
+
+    func discardTextures() {
+        Self.recent.removeObject(forKey:bankKey)
+        lastDrawn = -1
+    }
+    deinit { Self.recent.removeObject(forKey:bankKey) }
     private let layered:Bool
     // The active layer pins only one bit per texel. A contact glint can
     // query hundreds of points even after both caches have been evicted.
@@ -51,15 +86,29 @@ final class Frames {
     }
     // A hand, its prop and the rest of a body can occupy different pages.
     // Share one budget across all costumes, including ones now off stage.
-    private final class Page {
-        let data:Data
-        init(_ data:Data) { self.data=data }
+    // Keep the most recently read pages. A cost-only cache can evict a
+    // just-decoded page on every frame when several actors change poses.
+    // Each page is validated at <= 2 MiB. Never hold the lock while decoding.
+    private static let pageLock=NSLock()
+    private static var decoded=[(key:NSObject,data:Data)]()
+    private static func cached(_ key:NSObject)->Data? {
+        pageLock.lock()
+        defer { pageLock.unlock() }
+        guard let i=decoded.lastIndex(where:{ $0.key==key }) else { return nil }
+        if i != decoded.count-1 {
+            let page=decoded.remove(at:i)
+            decoded.append(page)
+        }
+        return decoded.last?.data
     }
-    private static let decoded:NSCache<NSObject,Page> = {
-        let cache=NSCache<NSObject,Page>()
-        cache.totalCostLimit=24*1024*1024
-        return cache
-    }()
+    private static func remember(_ key:NSObject,_ data:Data) {
+        pageLock.lock()
+        defer { pageLock.unlock() }
+        // A prefetch and the foreground may finish the same page together.
+        if decoded.contains(where:{ $0.key==key }) { return }
+        if decoded.count==16 { decoded.removeFirst() }
+        decoded.append((key,data))
+    }
     private static let ahead=DispatchQueue(label:"workmates.poses",qos:.userInitiated)
     private let pageKeys:[NSObject]
     private let sequential:Bool
@@ -250,7 +299,7 @@ final class Frames {
     init(_ folder: URL, count: Int? = nil) throws {
         layered=count==nil
         let decoder=JSONDecoder()
-        let blocks=try decoder.decode([[Int]].self,from:Data(contentsOf:folder.appendingPathComponent("index.json")))
+        let blocks=try decoder.decode([Block].self,from:Data(contentsOf:folder.appendingPathComponent("index.json")))
         let header=folder.appendingPathComponent("pages.json")
         let sheet=FileManager.default.fileExists(atPath:header.path)
             ? try decoder.decode(Sheet.self,from:Data(contentsOf:header)):nil
@@ -317,12 +366,12 @@ final class Frames {
         }
         let headerSize=(sheet?.version ?? 0)>=4 ? 9:1
         guard !blocks.isEmpty,blocks.allSatisfy({ b in
-            guard b.count==4,b[0]>=0,b[1]>=0,(1...640).contains(b[2]),(1...420).contains(b[3]) else { return false }
-            let n=b[2]*b[3]
+            guard b.page>=0,b.offset>=0,(1...640).contains(b.width),(1...420).contains(b.height) else { return false }
+            let n=b.width*b.height
             if !sheets.isEmpty {
-                return sheets.indices.contains(b[0]) && b[1]<=sheets[b[0]][2]-headerSize-n
+                return sheets.indices.contains(b.page) && b.offset<=sheets[b.page][2]-headerSize-n
             }
-            return b[1]>0 && b[1]<=length && b[0]<=length-b[1]-(count == nil ? (n+7)/8 : 0)
+            return b.offset>0 && b.offset<=length && b.page<=length-b.offset-(count == nil ? (n+7)/8 : 0)
         }) else { throw CocoaError(.fileReadCorruptFile) }
         pages=sheets
         // Both outfits read exactly the same compressed pages. Reuse the
@@ -336,10 +385,9 @@ final class Frames {
         if let count {
             let mapping=try decoder.decode([Int].self,from:Data(contentsOf:folder.appendingPathComponent("order.json")))
             guard mapping.count==count, mapping.allSatisfy({ blocks.indices.contains($0) }),
-                  blocks.allSatisfy({$0[2]==256 && $0[3]==204}) else { throw CocoaError(.fileReadCorruptFile) }
+                  blocks.allSatisfy({$0.width==256 && $0.height==204}) else { throw CocoaError(.fileReadCorruptFile) }
             order=mapping
         } else { order=Array(blocks.indices) }
-        cache.totalCostLimit = count == nil ? 10*1024*1024 : 7*1024*1024
     }
 
     private func expand(_ input:Data,_ offset:Int,_ length:Int,_ size:Int,_ algorithm:compression_algorithm)->Data? {
@@ -355,11 +403,11 @@ final class Frames {
 
     private func load(_ number:Int)->Data? {
         let key=pageKeys[number]
-        if let page=Self.decoded.object(forKey:key) { return page.data }
+        if let page=Self.cached(key) { return page }
         let p=pages[number]
         let file=number<borrowed ? shared:bytes
         guard let data=expand(file,p[0],p[1],p[2],COMPRESSION_BROTLI) else { return nil }
-        Self.decoded.setObject(Page(data),forKey:key,cost:data.count)
+        Self.remember(key,data)
         return data
     }
 
@@ -367,9 +415,9 @@ final class Frames {
     // The separate boot-aware walking mask is still read by Atlas.
     func hit(_ id:Int, _ x:Int, _ y:Int) -> Bool {
         let b=index[id]
-        guard layered,x>=0, y>=0, x<b[2], y<b[3] else { return false }
-        let bit=y*b[2]+x
-        if pages.isEmpty { return bytes[b[0]+b[1]+bit/8] & (1 << (bit%8)) != 0 }
+        guard layered,x>=0, y>=0, x<b.width, y<b.height else { return false }
+        let bit=y*b.width+x
+        if pages.isEmpty { return bytes[b.page+b.offset+bit/8] & (1 << (bit%8)) != 0 }
         return tile(id).mask?.contains(x,y) ?? false
     }
 
@@ -427,24 +475,24 @@ final class Frames {
     }
 
     func pixels(_ id:Int)->Data? {
-        let b=index[id],n=b[2]*b[3]
-        if pages.isEmpty { return expand(bytes,b[0],b[1],n*4,COMPRESSION_ZLIB) }
-        guard let page=load(b[0]) else { return nil }
-        if let neighbors { return neighbors.decode(page,b[1],b[2],b[3],lane) }
-        let start=b[1]+1
-        if page[b[1]]==0 {
+        let b=index[id],n=b.width*b.height
+        if pages.isEmpty { return expand(bytes,b.page,b.offset,n*4,COMPRESSION_ZLIB) }
+        guard let page=load(b.page) else { return nil }
+        if let neighbors { return neighbors.decode(page,b.offset,b.width,b.height,lane) }
+        let start=b.offset+1
+        if page[b.offset]==0 {
             guard start+4*n<=page.count else { return nil }
             return page.subdata(in:start..<(start+4*n))
         }
-        if page[b[1]]==4 && palette.count==8415 {
+        if page[b.offset]==4 && palette.count==8415 {
             guard start+8*n<=page.count else { return nil }
             let offset=start+4*n*lane
             return page.subdata(in:offset..<(offset+4*n))
         }
-        if (page[b[1]]==2 && palette.count==2295) || (page[b[1]]==3 && palette.count==8415) {
-            return indexed(page,start,b[2],b[3])
+        if (page[b.offset]==2 && palette.count==2295) || (page[b.offset]==3 && palette.count==8415) {
+            return indexed(page,start,b.width,b.height)
         }
-        guard page[b[1]]==1,palette.count==255,start+2*n<=page.count else { return nil }
+        guard page[b.offset]==1,palette.count==255,start+2*n<=page.count else { return nil }
         var rgba=Data(count:n*4)
         let valid=rgba.withUnsafeMutableBytes { dest in
             page.withUnsafeBytes { source -> Bool in
@@ -470,19 +518,19 @@ final class Frames {
     subscript(_ n:Int) -> SKTexture { tile(order[n]).texture }
 
     func fits(_ id:Int,width:Int,height:Int)->Bool {
-        index.indices.contains(id) && index[id][2]<=width && index[id][3]<=height
+        index.indices.contains(id) && index[id].width<=width && index[id].height<=height
     }
 
     func tile(_ id:Int) -> Tile {
-        let key=NSNumber(value:id)
+        let cache=textures(), key=NSNumber(value:id)
         if let cached=cache.object(forKey:key) { return cached }
-        let b=index[id], w=b[2], h=b[3], size=w*h*4
+        let b=index[id], w=b.width, h=b.height, size=w*h*4
         // Only immutable mapped bytes and the thread-safe page cache are
         // touched off the render thread. Never enqueue a texture upload.
-        if sequential, b[0] != lastDrawn, pages.indices.contains(b[0]+1) {
-            lastDrawn=b[0]
-            let next=b[0]+1
-            if Self.decoded.object(forKey:pageKeys[next])==nil {
+        if sequential, b.page != lastDrawn, pages.indices.contains(b.page+1) {
+            lastDrawn=b.page
+            let next=b.page+1
+            if Self.cached(pageKeys[next])==nil {
                 Self.ahead.async { [weak self] in _=self?.load(next) }
             }
         }

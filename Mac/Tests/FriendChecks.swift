@@ -13,7 +13,7 @@ func touchFriend(_ scene:FriendStage)->CGPoint {
     fatalError("No body in \(scene.book.id), \(scene.motion), frame \(scene.sample)")
 }
 
-func checkFriends(_ cast:Cast,_ books:[FriendBook],_ out:URL) throws {
+@MainActor func checkFriends(_ cast:Cast,_ books:[FriendBook],_ out:URL) throws {
     func note(_ text:String) { FileHandle.standardError.write(Data((text+"\n").utf8)) }
     let names=books.map(\.id)
     require(names==["bunny","seal"],"window cast")
@@ -56,6 +56,44 @@ func checkFriends(_ cast:Cast,_ books:[FriendBook],_ out:URL) throws {
         }
     }
     note("PASS roster, visibility, suppression, recovery and two friends around the table at 11 widths")
+
+    let resources=URL(fileURLWithPath:CommandLine.arguments[1])
+    for solo in [false,true] {
+        for only in [false,true] {
+            let saved=FriendRoster(ids:names,saved:["bunny"],only:only)
+            let table=try Theatre(resources:resources,cast:cast)
+            let view=SKView(frame:CGRect(origin:.zero,size:Theatre.points))
+            table.install(in:view,solo:solo,friendsOnly:saved.only)
+            require(view.window==nil && view.scene===table,"offscreen table not installed")
+            require(view.isPaused==(solo || only),"first mount solo=\(solo) friendsOnly=\(only)")
+            require((table.clock.beat == .free)==solo,"table detached in wrong mode")
+            view.presentScene(nil)
+        }
+    }
+    let visits=try Visits(resources:resources)
+    require(!visits.needsClock(active:0) && !visits.needsClock(active:1),"idle solo polling")
+    require(visits.needsClock(active:2),"automatic pair stopped")
+    visits.automatic=false
+    require(!visits.needsClock(active:2),"manual pair polling")
+    require(visits.request([.plane]) && visits.needsClock(active:1),"pending invite stalled")
+    visits.step([],screen:.zero)
+    require(!visits.engaged && !visits.needsClock(active:1),"cancelled invite polling")
+    note("PASS four first mounts, solo idle, automatic pair and manual invite cancellation")
+
+    for book in books {
+        let pet=FriendStage(book,left:false)
+        pet.enter()
+        let point=touchFriend(pet)
+        weak var tile:Frames.Tile?
+        autoreleasepool { tile=book.frames.tile(book.clips[.idle]![0][0]) }
+        require(tile != nil,"missing first frame")
+        pet.leave()
+        require(tile==nil && !pet.hit(point),"hidden \(book.id) kept its tile")
+        pet.enter()
+        require(pet.hit(point),"missing mask on \(book.id) return")
+        pet.leave()
+    }
+    note("PASS both friends release their tiles on leave and restore body hits on return")
 
     let people=cast.actors.map { Stage(actor:$0,props:cast.props,choose:{ $0.upperBound }) }
     let pets=books.enumerated().map { FriendStage($0.element,left:$0.offset==1) }

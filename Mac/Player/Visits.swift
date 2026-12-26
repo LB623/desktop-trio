@@ -441,6 +441,7 @@ final class Visits {
     private var fade=0
     var automatic=true
     var engaged:Bool { pair != nil || !queue.isEmpty || fade>0 }
+    func needsClock(active:Int)->Bool { engaged || (automatic && active>=2) }
     var playing:Visit? { pair?.kind }
     var route:AirPath? { pair?.path }
     var age:Double? { pair?.age }

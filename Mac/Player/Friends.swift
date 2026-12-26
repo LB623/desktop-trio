@@ -185,6 +185,7 @@ final class FriendStage:SKScene {
         current=nil
         displayed = -1
         body.texture=nil
+        book.frames.discardTextures()
         shadow.isHidden=true
         resetClock()
     }

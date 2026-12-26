@@ -9,6 +9,7 @@ struct Piece: Decodable {
 private struct Tracks {
     let bank:Frames
     let clips:[String:[[Piece]]]
+    let opening:[Int:Frames.Tile]
     init(_ dir:URL, _ key:String, role who:String, linked:Bool=false, hatch:Bool=false) throws {
         let path=dir.appendingPathComponent(key)
         bank=try Frames(path)
@@ -30,6 +31,13 @@ private struct Tracks {
                   track.allSatisfy({$0.allSatisfy {available.contains($0.id)}})
             else { throw CocoaError(.fileReadCorruptFile) }
         }
+        // The hand-off and the first cart pose land on the same tick. Keep
+        // their opening layers available after eviction of the previous act.
+        var poses=[Int:Frames.Tile]()
+        if !hatch,let first=clips[linked ? "cart":"open"]?.first {
+            for piece in first { poses[piece.id]=bank.tile(piece.id) }
+        }
+        opening=poses
     }
 }
 
@@ -150,6 +158,14 @@ final class Theatre: SKScene {
     }
     required init?(coder:NSCoder) { fatalError() }
 
+    // A restored animal-only selection never passes through the usual
+    // order-out transition. Pause the hidden table on the very first frame.
+    @MainActor func install(in view:SKView,solo:Bool,friendsOnly:Bool) {
+        if solo { rest(detached:true) }
+        view.presentScene(self)
+        view.isPaused=solo || friendsOnly
+    }
+
     private func sprite(_ key:String) -> SKSpriteNode {
         if let node=sprites[key] { return node }
         let node=SKSpriteNode()
@@ -188,7 +204,7 @@ final class Theatre: SKScene {
                 (fromErrand && clock.beat == .open)) { continue }
             if p.name.hasPrefix("bonus_") && !clock.bonus || p.name.hasPrefix("normal_") && clock.bonus { continue }
             let person = Self.company.first { p.name.hasPrefix($0) || p.name=="prop_"+$0+"Helmet" }
-            let tile=book.bank.tile(p.id)
+            let tile=book.opening[p.id] ?? book.bank.tile(p.id)
             if p.name==who {
                 let center:CGFloat=who=="dali" ? 61 : who=="aliu" ? 153 : 245
                 let raised=animation=="ride" || linked ? max(0,3-CGFloat(p.y)/2) : 0

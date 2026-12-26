@@ -870,9 +870,7 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
         Workwear.restore(players.map(\.stage),at:play)
         panel.setFrameOrigin(center)
         solo=plan.solo
-        if solo { play.rest(detached:true) }
-        stage.presentScene(play)
-        if solo { stage.isPaused=true }
+        play.install(in:stage,solo:solo,friendsOnly:friends.only)
         play.progress={ [weak self] n in
             guard let self else { return }
             self.prefs.set(n,forKey:self.tripKey)
@@ -1078,7 +1076,7 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard !rest.stopped else { return }
         let interval:TimeInterval
         if solo && waiting==nil && grab==nil {
-            guard visits.engaged || visits.automatic else { return }
+            guard visits.needsClock(active:sleepers.count) else { return }
             interval=visits.engaged ? 1.0/60 : 0.1
         } else { interval=1.0/120 }
         let timer=Timer(timeInterval:interval,target:self,selector:#selector(track),userInfo:nil,repeats:true)
