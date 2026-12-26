@@ -406,6 +406,15 @@ final class Theatre: SKScene {
         }
     }
 
+    // The optional desk button is a second input for the same choice. It
+    // never simulates a pointer press, takes a drag, or changes a late shot.
+    func nextHelmet() {
+        guard clock.choosing,let i=Self.company.firstIndex(of:hatchParent) else { return }
+        hatchParent=Self.company[(i+1)%Self.company.count]
+        choiceAt=clock.frame
+        drawPose()
+    }
+
     private func drawPose() {
         for sprite in sprites.values { sprite.isHidden=true }
         stack.removeAll(keepingCapacity:true)

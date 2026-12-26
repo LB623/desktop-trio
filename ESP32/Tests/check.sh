@@ -1,0 +1,19 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+work="$(python3 ../tools/offscreen_review.py work serial)"
+echo "$work"
+clang++ -std=c++11 -Wall -Wextra -Werror -pedantic -O2 -Iinclude \
+    src/Link.cpp src/Render.cpp Tests/ReceiverChecks.cpp -o "$work/board"
+clang++ -std=c++11 -Wall -Wextra -Werror -pedantic -O2 -ITests/fakes -Iinclude \
+    src/main.cpp src/Link.cpp src/Render.cpp Tests/BoardLoop.cpp -o "$work/boardloop"
+swiftc -swift-version 5 -O -parse-as-library ../Mac/Pocket/{PocketWire,PocketPort}.swift Tests/WireChecks.swift -o "$work/mac"
+{
+    "$work/boardloop"
+    "$work/board" hello | "$work/mac" | "$work/board"
+    python3 Tests/port.py "$work/mac"
+    python3 -B Tests/FlashChecks.py "$work"
+    if [[ -x .venv/bin/python && -d .pio-core/packages/tool-esptoolpy ]]; then
+        .venv/bin/python -B Tests/FlashChecks.py "$work" --esptool .pio-core/packages/tool-esptoolpy
+    fi
+} | tee "$work/results.log"

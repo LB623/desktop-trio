@@ -19,6 +19,12 @@
 - **点播「今天谁带娃」**。蛋在安全帽上弹跳时，点一下大力、阿溜或老焦。星光会跟着你最后点的那个人。三顶帽子都有自己的结局，不选就轮流来。
 - **想安静一会儿**，选「全员午睡」或「收工」。桌面联动的各项开关也可以单独调整。
 
+## 接一块小屏
+
+可选的「口袋工地」把同一场戏同步到 ESP32 和 128×32 的单色液晶屏。桌面上大力走开，小屏上的另外两个人会继续忙。还可以接一个轻触按钮，点播「今天谁带娃」，再按一下换顶帽子。
+
+目前针对原版 ESP32 和 KEYES ST7567A 模块做了离线联调，实物待验。接线前请核对[主板、屏幕和电平](ESP32/固件说明.md)。Mac 菜单选「口袋工地 · ESP32」，手动选择端口。串口只传角色状态和小屏上的坐标，数据范围见[串口协议](ESP32/PROTOCOL.md)。
+
 ## 他们能感知什么
 
 跟打只使用系统输入的累计次数，不读取按键内容。视频反应根据部分前台播放器或浏览器是否正在输出声音来推测，不采集音频、画面或网址。此功能需要 macOS 14.2 及以上，听音乐也可能触发，静音视频可能错过。
@@ -42,6 +48,7 @@ bash Mac/Player/build.sh
 
 - [Mac/Player](Mac/Player) 包含 AppKit 窗口、SpriteKit 场景、角色状态和桌面信号。可从 [Stage.swift](Mac/Player/Stage.swift) 的单人动作和 [Visits.swift](Mac/Player/Visits.swift) 的多人串门读起。
 - [Mac/Art](Mac/Art) 提供基础角色、道具和互动动作的绘制脚本。试着单独重绘大力喝咖啡的两种结局。
+- [Mac/Pocket](Mac/Pocket) 和 [ESP32](ESP32) 分别负责动作投影和小屏绘制。在 Mac 上运行 `bash ESP32/Tests/check.sh` 可用模拟总线和虚拟串口测试。构建好 Mac 版后，激活绘图环境并安装 FFmpeg，运行 `bash Mac/Tests/pocket.sh` 可离屏对照两边的画面。这些测试不连接实体板。
 - [Mac/Tests](Mac/Tests) 包含离屏测试。构建完成后，运行 `bash Mac/Tests/banks.sh` 逐像素核对原图集与应用内的图集。`bash Mac/Tests/signals.sh` 和 `bash Mac/Tests/deskcheck.sh` 分别检查模拟输入和角色反馈。测试结果在 `Mac/Review/过程/`。影片测试需 FFmpeg，可先执行 `source Mac/Art/.venv/bin/activate` 使用绘图环境中的 Python 依赖。
 
 本版只做过离屏验证。真实桌面的点击穿透、全屏和双屏表现、耗电及实际帧率仍待实机验证。

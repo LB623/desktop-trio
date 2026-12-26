@@ -47,7 +47,7 @@ struct RehearsalClock {
     private var suspected=false
     private var arrivalHeight=28
     private var aborted=false
-    private var reverse=false
+    private(set) var reverse=false
     private var leaving=false
     private var idleLap=0
     private var quiet=0

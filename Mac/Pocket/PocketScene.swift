@@ -1,0 +1,291 @@
+import SpriteKit
+
+// Project the current performance into the board's own 128×32 coordinates.
+// No desktop origin, event counter, path or cursor position is an input.
+struct PocketScene {
+    private let roster:[ActorPackage]
+    private let ids:[String:UInt8]
+    private var lastSolo:String?
+
+    init(_ cast:Cast) {
+        roster=cast.actors
+        ids=Dictionary(uniqueKeysWithValues:cast.actors.prefix(255).enumerated().map {
+            ($0.element.actorID,UInt8($0.offset+1))
+        })
+    }
+
+    mutating func press(table:Theatre?,solos:[Stage]) {
+        if let table {
+            if table.clock.choosing { table.nextHelmet() }
+            else if table.canReact { table.ask(.hatch) }
+            return
+        }
+        if let playing=solos.first(where:{ $0.actor.actorID==lastSolo && $0.toy.open &&
+                !$0.toy.boosted && !$0.playbackPaused }) {
+            playing.perform()
+            return
+        }
+        let ready=solos.filter { $0.availableForMoment && $0.skin.toy != nil }
+        guard !ready.isEmpty else { return }
+        let i=ready.firstIndex { $0.actor.actorID==lastSolo } ?? -1
+        let next=ready[(i+1)%ready.count]
+        next.perform()
+        lastSolo=next.actor.actorID
+    }
+
+    private func actor(_ a:ActorPackage)->Pocket.Actor? {
+        guard let id=ids[a.actorID] else { return nil }
+        let roles:[String:Pocket.Role]=["dali":.dali,"aliu":.aliu,"laojiao":.laojiao,"xiaoman":.xiaoman]
+        return Pocket.Actor(id:id,role:roles[a.characterID] ?? .guest)
+    }
+
+    private func performance(_ toy:SoloToy,_ a:inout Pocket.Actor) {
+        a.encore=toy.boosted
+        a.frame=toy.sample
+        a.duration=toy.length
+        if let role=toy.role {
+            a.move=(role == .sender || role == .retort) ? .launch : .receive
+        } else if let moment=toy.moment {
+            switch moment {
+            case .type: a.move = .type
+            case .cinema: a.move = .cinema
+            case .coffee: a.move = .coffee
+            case .heat: a.move = .heat
+            case .cell: a.move = .cell
+            }
+        } else {
+            switch a.role {
+            case .dali: a.move = .forge
+            case .aliu: a.move = .gum
+            case .laojiao: a.move = .plane
+            case .xiaoman: a.move = .firefly
+            case .guest: a.move = .cheer
+            }
+        }
+    }
+
+    private func solo(_ s:Stage)->Pocket.Actor? {
+        guard var a=actor(s.actor) else { return nil }
+        let state=s.state
+        a.left=state.facingLeft
+        a.night=s.skin.skinID=="night"
+        if s.toy.playing {
+            performance(s.toy,&a)
+        } else {
+            let motion=state.motion
+            if let clip=state.clips[motion.rawValue] {
+                a.frame=state.index-clip[0]
+                a.duration=clip[1]
+            }
+            switch motion {
+            case .home,.toe: a.move = .rest
+            case .blink: a.move = .blink
+            case .approach,.brake,.back: a.move = .walk
+            case .turn: a.move = .turn
+            case .hopForward,.hopBack: a.move = .hop
+            case .tapHead,.tapBody,.tapBoot,.tapFarBoot,.pat,.nuzzle,.helmet: a.move = .pat
+            case .yawn: a.move = .yawn
+            case .watch: a.move = .watch
+            case .nap:
+                a.move = .nap
+                a.frame=Int(state.dreamAge)%3600
+                a.duration=0
+            case .wake: a.move = .wake
+            case .pickup,.swing: a.move = .grab
+            case .land: a.move = .drop
+            case .ready,.hold,.regrip: a.move = .hold
+            case .lift,.release: a.move = .lift
+            case .thumb,.warm: a.move = .cheer
+            }
+        }
+        if s.playbackPaused { a.duration=0 }
+        return a
+    }
+
+    // A group's seats stay fixed throughout an errand. Omit the off-stage
+    // worker without moving the table or renumbering his two co-workers.
+    private func member(_ id:String,_ table:Theatre,x:Int)->Pocket.Actor? {
+        guard let entry=roster.first(where:{ $0.characterID==id }),var a=actor(entry) else { return nil }
+        let c=table.clock
+        a.x=x
+        a.left=id=="laojiao"
+        a.night=id=="dali" && table.night
+        a.frame=c.pose(for:id)
+        if c.beat == .errand {
+            if id=="dali" {
+                let after=c.frame-c.returnAt
+                if c.frame<35 {
+                    a.move = .turn
+                    a.duration=35
+                } else if c.frame<186 || after>0 {
+                    a.left=after<0
+                    a.frame=a.left ? c.frame-35 : after
+                    a.duration=a.left ? 151:189
+                    a.move = .walk
+                    let part=min(1,Double(a.frame)/Double(a.duration))
+                    a.x=Int((Double(x)*(a.left ? 1-part:part)).rounded())
+                } else { return nil }
+            } else if id=="aliu",let f=c.yawn.frame {
+                a.move = .yawn; a.frame=f; a.duration=c.yawn.duration
+            } else if id=="laojiao",let f=c.watch.frame {
+                a.move = .watch; a.frame=f; a.duration=c.watch.duration
+            }
+        } else if c.beat == .interlude,let toy=table.players[id],toy.playing {
+            performance(toy,&a)
+        }
+        return a
+    }
+
+    private func cargo(_ table:Theatre,_ s:inout Pocket.Show) {
+        let scene=s.scene
+        let key=scene == .parcel ? "prop_parcel":"prop_freight"
+        guard let box=table.childNode(withName:key) as? SKSpriteNode,!box.isHidden else { return }
+        s.prop = .crate
+        let bottom=box.frame.minY
+        s.y=30-max(0,min(9,Int(((bottom-6)/7).rounded())))
+        if scene == .parcel {
+            let left=s.actors.first { $0.role == .dali }?.x ?? 30
+            s.x=left+min(15,max(4,Int((box.frame.midX-122)/8)))
+            if s.y<30 { s.owners=1 }
+        } else if scene != .evict {
+            // Leave a lane on the right for non-participants. Use the
+            // actual freight trajectory so the wheels and hands never lag.
+            let extent:CGFloat=scene == .cart ? 160:106
+            let progress=max(0,min(1,(box.frame.midX-(scene == .cart ? 90:78))/extent))
+            s.x=34+Int((progress*(s.actors.count>3 ? 10:27)).rounded())
+        }
+    }
+
+    private func scene(_ table:Theatre,_ s:inout Pocket.Show) {
+        let c=table.clock
+        s.frame=c.frame
+        s.slow=table.slow
+        s.bonus=c.bonus
+        s.seated=c.seated
+        s.reverse=c.reverse
+        s.duration=RehearsalClock.durations[c.beat.rawValue] ?? 0
+        switch c.beat {
+        case .free: return
+        case .open: s.scene = .open; s.duration=32
+        case .deal: s.scene = .deal; s.duration=180
+        case .caught: s.scene = .caught; s.duration=156
+        case .work: s.scene = .work; s.duration=120
+        case .peek: s.scene = .peek; s.duration=44
+        case .resume: s.scene = .resume; s.duration=48
+        case .fold: s.scene = .fold; s.duration=32
+        case .close: s.scene = .close; s.duration=32
+        case .nap: s.scene = .nap
+        case .rise: s.scene = .rise; s.duration=34
+        case .interlude: s.scene = .interlude
+        case .errand: s.scene = .errand
+        case .reach: s.scene = .reach; s.duration=70+c.delay
+        case .raise: s.scene = .raise; s.duration=49
+        case .ride: s.scene = .ride; s.duration=c.rideHeights.count
+        case .lower: s.scene = .lower; s.duration=38
+        case .release: s.scene = .release; s.duration=60
+        case .hammer: s.scene = .hammer
+        case .fan: s.scene = .fan
+        case .parcel: s.scene = .parcel
+        case .evict: s.scene = .evict
+        case .cart: s.scene = .cart
+        case .haul: s.scene = .haul
+        case .stow: s.scene = .stow
+        case .hatch: s.scene = .hatch; s.duration=RehearsalClock.hatchLength
+        }
+        switch c.beat {
+        case .open,.deal,.caught,.fold: s.prop = .table
+        case .work,.peek,.resume,.close: s.prop = .plans
+        case .errand: s.prop=c.tableFace=="work" ? .plans:.table
+        case .hammer,.fan: s.prop = .table
+        case .reach,.raise,.ride,.lower,.release:
+            s.prop = .crate
+            s.y=30-Int((Double(c.height)/7).rounded())
+            s.owners=c.twoHands ? 0b101:0
+        case .parcel,.evict,.cart,.haul,.stow: cargo(table,&s)
+        case .hatch:
+            s.prop = .egg
+            s.focus=roster.first { $0.characterID==table.hatchParent }.flatMap { ids[$0.actorID] } ?? 0
+        default: break
+        }
+    }
+
+    private func flight(_ visits:Visits,_ solos:[Stage],_ s:inout Pocket.Show) {
+        guard let kind=visits.playing,let path=visits.route,let age=visits.age else { return }
+        let from=visits.returning ? kind.receiver : kind.sender
+        let to=visits.stolen ? "aliu" : visits.returning ? kind.sender : kind.receiver
+        func slot(_ key:String)->Int? {
+            guard let member=solos.first(where:{ $0.actor.characterID==key }) else { return nil }
+            return s.actors.firstIndex { $0.id==ids[member.actor.actorID] }
+        }
+        guard let a=slot(from),let b=slot(to) else { return }
+        let start=s.actors[a].x,end=s.actors[b].x
+        let d=start<end ? 1:-1
+        let t=min(1,max(0,age/Double(path.ticks)))
+        guard age >= -15 && (age<0 || (visits.landed ? age<=Double(path.ticks)+14 : visits.air.showing))
+            else { return }
+        s.owners=age<0 ? 1<<a : visits.landed ? 1<<b : 0
+        switch kind {
+        case .star: s.prop = .star
+        case .bubble: s.prop = .bubble
+        case .plane: s.prop = .plane
+        }
+        s.flightLeft=d<0
+        s.x=start+10*d+Int((Double(end-start-20*d)*t).rounded())
+        s.y=14-Int((10*sin(.pi*t)).rounded())
+    }
+
+    // A crate and its carrier share the first 60 columns. Change the side
+    // of the handle within that space, never swap the other actors' seats.
+    private func soloCrate(_ stage:Stage,_ s:inout Pocket.Show) {
+        let others=s.actors.count-1
+        guard others*22+60<=128,
+              let carrier=s.actors.firstIndex(where:{ $0.id==ids[stage.actor.actorID] }) else { return }
+        let left=s.actors[carrier].left
+        let mark=others==0 ? 64 : left ? 48:11
+        let t=min(1,Double(stage.boxOpacity)/0.75)
+        if t==1 {
+            s.prop = .crate
+            s.x=mark+(left ? -28:28)
+            s.y=30-stage.state.liftPixels/7
+            if stage.state.grabbed || stage.state.liftPixels>0 { s.owners=1<<carrier }
+        }
+        var place=0
+        for i in s.actors.indices {
+            let from=s.actors[i].x
+            let to=i==carrier ? mark : others==1 ? 92 : 70+place*44/(others-1)
+            s.actors[i].x=from+Int((Double(to-from)*t*t*(3-2*t)).rounded())
+            if i != carrier { place+=1 }
+        }
+    }
+
+    func snapshot(table:Theatre?,solos:[Stage],visits:Visits?=nil,stopped:Bool=false)->Pocket.Show {
+        if stopped { return Pocket.Show(hidden:true) }
+        var s=Pocket.Show()
+        let cast=table==nil ? [] : Theatre.company
+        let extra=solos.filter { !cast.contains($0.actor.characterID) }.prefix(Pocket.capacity-cast.count)
+        let n=cast.count+extra.count
+        if n==0 { return Pocket.Show(hidden:true) }
+        let gap=min(34,120/n)
+        func slot(_ i:Int)->Int { 64+(2*i-n+1)*gap/2 }
+        if let table {
+            s.x=slot(cast.count/2)
+            for (i,id) in cast.enumerated() {
+                if let a=member(id,table,x:slot(i)) { s.actors.append(a) }
+            }
+        }
+        for (i,stage) in extra.enumerated() {
+            guard var a=solo(stage) else { continue }
+            a.x=slot(cast.count+i)
+            s.actors.append(a)
+        }
+        if let table { scene(table,&s) }
+        else {
+            s.slow=extra.allSatisfy { $0.state.slow }
+            if let visits { flight(visits,solos,&s) }
+            if s.prop == .none,let carrier=extra.first(where:{ $0.actor.hasCrate && $0.boxOpacity>0 }) {
+                soloCrate(carrier,&s)
+            }
+        }
+        return s
+    }
+}

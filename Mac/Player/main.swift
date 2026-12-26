@@ -594,6 +594,8 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var returning=[Player]()
     private let snooze=NSMenuItem()
     private let hatch=NSMenuItem()
+    private var pocket:PocketMenu?
+    private var projection:PocketScene!
     private let courier=Courier()
     private var visits:Visits!
     private let airWindow=AirWindow()
@@ -653,6 +655,19 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
         let settings=NSMenu()
         let link=menu.addItem(withTitle:"桌面联动",action:nil,keyEquivalent:"")
         link.submenu=settings
+        projection=PocketScene(cast)
+        let display=PocketMenu(snapshot:{ [weak self] in
+            guard let self,!self.rest.stopped,self.play != nil else { return Pocket.Show(hidden:true) }
+            return self.projection.snapshot(table:self.solo ? nil : self.play,
+                solos:self.players.filter(\.active).map(\.stage),visits:self.visits)
+        },press:{ [weak self] in
+            guard let self,!self.rest.stopped,self.grab==nil,self.waiting==nil,self.queued==nil,
+                  self.afterSplit.isEmpty,!self.visits.engaged else { return }
+            self.projection.press(table:self.solo ? nil : self.play,solos:self.players.filter(\.active).map(\.stage))
+            self.pocket?.refresh()
+        })
+        pocket=display
+        menu.addItem(display.item)
         show.surprises = !prefs.bool(forKey:"Events.noSurprises")
         let scenes=NSMenu()
         scenes.autoenablesItems=false
@@ -808,7 +823,10 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
         menuWillOpen(menu)
     }
 
-    func applicationWillTerminate(_ notification:Notification) { stopVisits();courier.stop();inputs.stop() }
+    func applicationWillTerminate(_ notification:Notification) {
+        pocket?.disconnect()
+        stopVisits();courier.stop();inputs.stop()
+    }
 
     private func stopVisits() {
         afterSplit.removeAll()
@@ -895,6 +913,7 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
         stopVisits()
         inputs.suspend(rest.stopped)
         if !rest.stopped { resume(); return }
+        pocket?.refresh()
         poll?.invalidate()
         poll=nil
         grab=nil

@@ -56,6 +56,7 @@ final class SoloToy:SKNode {
     private(set) var boosted=false
     var sample:Int { Int(time+0.00001) }
     var playing:Bool { book != nil }
+    var length:Int { book?.ordinary.count ?? 0 }
     var open:Bool { if role==nil,let book { return sample<=book.timing.branch };return false }
     func begin(_ clip:ToyBook,role:VisitRole?=nil,at frame:Double=0,moment:Moment?=nil) {
         self.moment=moment

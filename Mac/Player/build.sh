@@ -21,7 +21,7 @@ for file in Hatch/{dali,night,aliu,laojiao,props}/{tracks.json,poses.bin,index.j
 done
 mkdir -p "$contents/MacOS" "$contents/Resources"
 xcrun swiftc -parse-as-library -swift-version 5 -O -target "$(uname -m)-apple-macos13.0" \
-    "$src"/*.swift -o "$contents/MacOS/VisitLive"
+    "$src"/*.swift "$src"/../Pocket/*.swift -o "$contents/MacOS/VisitLive"
 rsync -a --exclude='.packed' --exclude='.DS_Store' --exclude='*/Skins/*/*.png' "$assets/" "$contents/Resources/"
 cp "$src/../../LICENSE" "$src/../../ARTWORK.md" "$contents/Resources/"
 cat >"$contents/Info.plist" <<'PLIST'
@@ -34,8 +34,8 @@ cat >"$contents/Info.plist" <<'PLIST'
     <key>CFBundleIdentifier</key><string>local.dixianasa.workmates</string>
     <key>CFBundleExecutable</key><string>VisitLive</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleVersion</key><string>16</string>
-    <key>CFBundleShortVersionString</key><string>1.16</string>
+    <key>CFBundleVersion</key><string>17</string>
+    <key>CFBundleShortVersionString</key><string>1.17</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
