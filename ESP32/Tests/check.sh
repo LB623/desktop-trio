@@ -9,9 +9,12 @@ clang++ -std=c++11 -Wall -Wextra -Werror -pedantic -O2 -ITests/fakes -Iinclude \
     src/main.cpp src/Link.cpp src/Render.cpp Tests/BoardLoop.cpp -o "$work/boardloop"
 clang++ -std=c++11 -Wall -Wextra -Werror -pedantic -O2 -Iinclude \
     src/Link.cpp src/Render.cpp Tests/Replay.cpp -o "$work/probe-replay"
+clang++ -std=c++11 -Wall -Wextra -Werror -pedantic -O2 -Iinclude \
+    Tests/FriendMargins.cpp -o "$work/friend-margins"
 swiftc -swift-version 5 -O -parse-as-library ../Mac/Pocket/{PocketWire,PocketPort}.swift Tests/WireChecks.swift -o "$work/mac"
 {
     "$work/boardloop"
+    "$work/friend-margins"
     "$work/board" hello | "$work/mac" | "$work/board"
     python3 Tests/port.py "$work/mac"
     python3 -B Tests/ProbeChecks.py "$work/probe-replay"

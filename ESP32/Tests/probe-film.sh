@@ -9,7 +9,7 @@ out="$(python3 ../tools/offscreen_review.py work usb-show)"
 echo "$out"
 source=Tests/BoardFilm.cpp
 if [[ $# == 1 ]]; then source=Tests/Standalone.cpp; fi
-shasum -a 256 tools/*.py src/*.cpp include/*.h Tests/fakes/*.h Tests/VirtualBus.h "$source" \
+shasum -a 256 tools/*.py src/*.{cpp,inc} include/*.h Tests/fakes/*.h Tests/VirtualBus.h "$source" \
     Tests/{ProbeChecks,ProbeFilm,ProbePreview}.py >"$out/inputs.sha256"
 clang++ -std=c++11 -Wall -Wextra -Werror -pedantic -O2 -ITests/fakes -Iinclude \
     src/{main,Link,Render}.cpp "$source" -o "$out/board"
