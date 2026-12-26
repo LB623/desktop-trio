@@ -46,6 +46,10 @@ import SpriteKit
                   choose:{$0.upperBound})
         }
         let portraits=cast.actors.flatMap { $0.skins.compactMap(CrewMember.portrait) }
+        #if WINDOW_FRIENDS
+        let names=try FriendBook.names(url)
+        require(!names.isEmpty,"window roster")
+        #endif
         defer { withExtendedLifetime((visits,portraits,cast,table)) {} }
         let device=MTLCreateSystemDefaultDevice()!,queue=device.makeCommandQueue()!
         let group=Surface(table,device)

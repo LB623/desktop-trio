@@ -609,6 +609,7 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let snooze=NSMenuItem()
     private let hatch=NSMenuItem()
     private var pocket:PocketMenu?
+    private var friends:FriendDesk!
     private var projection:PocketScene!
     private let courier=Courier()
     private var visits:Visits!
@@ -671,18 +672,34 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
         roster.autoenablesItems=false
         crew.submenu=roster
         menu.addItem(crew)
+        friends=FriendDesk(Bundle.main.resourceURL!)
+        friends.neighbors={ [weak self] in
+            guard let self,!self.rest.stopped else { return [] }
+            var taken=self.players.filter(\.active).map(\.occupied)
+            if !self.solo { taken.append(CGRect(origin:self.center,size:Theatre.points)) }
+            return taken
+        }
+        friends.workersChanged={ [weak self] in
+            guard let self else { return }
+            self.setRest(.friendsOnly,self.friends.only)
+            self.friends.makeRoom()
+            self.pocket?.refresh()
+        }
+        menu.addItem(friends.item)
         let settings=NSMenu()
         let link=menu.addItem(withTitle:"桌面联动",action:nil,keyEquivalent:"")
         link.submenu=settings
         projection=PocketScene(cast)
         let display=PocketMenu(snapshot:{ [weak self] in
-            guard let self,!self.rest.stopped,self.play != nil else { return Pocket.Show(hidden:true) }
-            return self.projection.snapshot(table:self.solo ? nil : self.play,
-                solos:self.players.filter(\.active).map(\.stage),visits:self.visits)
+            guard let self,!self.rest.friendsStopped,self.play != nil else { return Pocket.Show(hidden:true) }
+            return self.projection.snapshot(table:self.solo || self.friends.only ? nil : self.play,
+                solos:self.friends.only ? [] : self.players.filter(\.active).map(\.stage),
+                visits:self.friends.only ? nil : self.visits,friends:self.friends.active)
         },press:{ [weak self] in
-            guard let self,!self.rest.stopped,self.grab==nil,self.waiting==nil,self.queued==nil,
+            guard let self,!self.rest.friendsStopped,self.grab==nil,self.waiting==nil,self.queued==nil,
                   self.afterSplit.isEmpty,!self.visits.engaged else { return }
-            self.projection.press(table:self.solo ? nil : self.play,solos:self.players.filter(\.active).map(\.stage))
+            self.projection.press(table:self.solo || self.friends.only ? nil : self.play,
+                solos:self.friends.only ? [] : self.players.filter(\.active).map(\.stage),friends:self.friends.active)
             self.pocket?.refresh()
         })
         pocket=display
@@ -763,6 +780,7 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
             player.neighbors = { [weak self, weak player] in
                 guard let self else { return [] }
                 var taken=self.players.filter { $0.active && $0 !== player }.map(\.occupied)
+                taken.append(contentsOf:self.friends.occupied)
                 if !self.solo { taken.append(CGRect(origin:self.center,size:Theatre.points)) }
                 return taken
             }
@@ -820,7 +838,7 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
         status.button?.image=NSImage(systemSymbolName:"figure.2",accessibilityDescription:"底下那仨")
         status.button?.title="那仨"
         status.button?.imagePosition = .imageLeading
-        status.button?.toolTip="底下那仨 · 在工友名单里找人、换装或叫人上场"
+        status.button?.toolTip="底下那仨 · 从工友名单选人，或在窗边朋友里叫小动物来"
         status.menu=menu
         play.changed={ [weak self] n in
             guard let self else { return }
@@ -872,12 +890,15 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         inputs.folderChanged={ [weak self] in self?.play.forgetFolder() }
         inputs.cargo={ [weak self] in self?.play.arrive($0) }
+        if friends.only { rest.set(.friendsOnly,true);inputs.suspend(true) }
         inputs.start()
         if !rest.stopped { resume() }
+        friends.suspend(rest.friendsStopped)
         menuNeedsUpdate(menu)
     }
 
     func applicationWillTerminate(_ notification:Notification) {
+        friends?.suspend(true)
         pocket?.disconnect()
         stopVisits();courier.stop();inputs.stop()
     }
@@ -926,14 +947,18 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var allAsleep:Bool {
         (solo ? !sleepers.isEmpty : play.clock.job == .nap) && sleepers.allSatisfy { $0.stage.state.sleeping }
     }
+    private var everyoneAsleep:Bool {
+        (friends.only || allAsleep) && friends.active.allSatisfy(\.sleeping)
+    }
     @objc private func sleepAll() {
-        guard !rest.stopped,grab==nil else { return }
+        guard !rest.friendsStopped,grab==nil,waiting==nil else { return }
+        let wake=everyoneAsleep
+        friends.nap(!wake)
+        if friends.only || (!wake && allAsleep) { return }
         queued=nil
         courier.stop()
         stopVisits()
         schedule()
-        let wake=allAsleep
-        guard waiting==nil else { return }
         if !solo { gather(wake ? .cards : .nap) }
         for (i,member) in sleepers.enumerated() {
             if wake { member.stage.wake() }
@@ -960,13 +985,19 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func setRest(_ cause:WorkBreak.Cause,_ value:Bool) {
-        guard rest.set(cause,value) else { return }
+        let before=rest.friendsStopped
+        let changed=rest.set(cause,value)
+        if before != rest.friendsStopped {
+            friends.suspend(rest.friendsStopped)
+            if !changed { pocket?.refresh() }
+        }
+        guard changed else { return }
         queued=nil
         show.reset()
         courier.stop()
         stopVisits()
         inputs.suspend(rest.stopped)
-        if !rest.stopped { resume(); return }
+        if !rest.stopped { resume();pocket?.refresh();return }
         pocket?.refresh()
         poll?.invalidate()
         poll=nil
@@ -995,6 +1026,7 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
             p.enter()
         }
         returning.removeAll()
+        friends.makeRoom()
         schedule()
     }
 
@@ -1128,6 +1160,7 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
             if p.id=="dali" { p.stage.setBox(prefs.bool(forKey:Preferences.box)) }
             if !available || prefs.object(forKey:p.activeKey) as? Bool != false || p===grab?.actor { p.enter() }
         }
+        friends.makeRoom()
         continuePull()
         if !afterSplit.isEmpty {
             visits.request(afterSplit,ending:pendingEnding)
@@ -1165,6 +1198,7 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
             performJob(job)
             stage.isPaused=false
             panel.setFrameOrigin(center)
+            friends.makeRoom()
             track()
             panel.orderFrontRegardless()
             schedule()
@@ -1231,6 +1265,7 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu:NSMenu) {
         guard play != nil,!players.isEmpty else { return }
+        friends.refresh()
         let job=waiting ?? play.clock.job
         cards.state=job == .cards ? .on : .off
         free.state=job == .free ? .on : .off
@@ -1260,8 +1295,8 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
             p.id=="aliu" && p.stage.acceptsVisits && (solo ? p.active : prefs.object(forKey:p.activeKey) as? Bool != false)
         }
         spontaneous.state=visits.automatic ? .on : .off
-        snooze.title=allAsleep ? "叫醒大家" : "全员午睡"
-        snooze.isEnabled = !resting && (!solo || !sleepers.isEmpty) && waiting==nil
+        snooze.title=everyoneAsleep ? "叫醒大家" : "全员午睡"
+        snooze.isEnabled = !rest.friendsStopped && (friends.only || !solo || !sleepers.isEmpty) && waiting==nil
         pauseWork.title=rest.causes.contains(.manual) ? "继续开工" : "收工"
         keys.state=inputs.typingEnabled ? .on : .off
         power.state=inputs.powerEnabled ? .on : .off
@@ -1336,7 +1371,11 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
         crew.isEnabled = !resting
         crew.title=resting ? "工友名单" : "工友名单 · \(present) 人当班"
         everyone.isEnabled=unlocked && (!solo || present<players.count)
-        if resting { hint.title="已收工，恢复后不补演" }
+        if rest.friendsStopped { hint.title="已收工，恢复后不补演" }
+        else if friends.only {
+            hint.title=everyoneAsleep ? "点小动物叫醒它":"轻点、双击或拖动小动物。工友可在窗边朋友里叫回"
+            crew.title="工友名单 · 暂时休息"
+        }
         else if allAsleep { hint.title=present==1 ? "点小人叫醒，想换梦就点梦泡":"点梦泡换梦，点小人叫醒" }
         else if present==1 { hint.title="双击玩绝招，想找搭档就打开工友名单" }
         else { hint.title=solo ? "⌥ 点人串门，双击玩绝招，起手再点加码" : "靠近抓现行，拖走一个就能各自活动" }
@@ -1389,6 +1428,7 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
             if !selected && p.active { p.leave() }
         }
         if let one { one.stage.locate() }
+        friends.makeRoom()
         schedule()
         pocket?.refresh()
     }
@@ -1399,18 +1439,21 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
         if p.active { p.leave() } else { p.enter() }
         prefs.set(p.active,forKey:p.activeKey)
         if solo { prefs.set(true,forKey:CrewPlan.preference) }
+        friends.makeRoom()
         schedule()
         pocket?.refresh()
     }
 
     func applicationDidChangeScreenParameters(_ notification:Notification) {
-        guard panel != nil,!rest.stopped else { return }
+        guard panel != nil,!rest.friendsStopped else { return }
+        guard !rest.stopped else { friends.screenChanged();return }
         courier.stop()
         stopVisits()
         schedule()
         finishDrag()
         panel.setFrameOrigin(center)
         for p in players { p.screenChanged() }
+        friends.screenChanged()
     }
 
     @objc private func quit() { NSApp.terminate(nil) }

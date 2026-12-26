@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from friends import friends
 
 art = Path(__file__).resolve().parent
 destination = art/'Generated'
@@ -21,7 +22,8 @@ def render(from_113=False):
         draw('crate')
     # Each tuple is an ordered chain. Throws match their solo warm-up,
     # and the reply must start on the exact catch pose.
-    jobs = [[('dreams',)]]
+    draw('friends')
+    jobs = [[('dreams',)]] + [[('friends', key)] for key in friends]
     if not from_113:
         jobs.append([('flight',)])
     legacy = ('dali','night','aliu','laojiao')

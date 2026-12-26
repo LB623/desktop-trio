@@ -5,11 +5,11 @@
 // Shared by the board and the headless desktop preview. The wire layout
 // is encoded field by field, never by copying a padded C++ struct.
 namespace pocket {
-constexpr uint8_t Protocol = 1, Artwork = 1;
+constexpr uint8_t Protocol = 1, Artwork = 2;
 constexpr int Width = 128, Height = 32, BufferSize = Width * Height / 8;
 constexpr uint8_t Capacity = 6;  // Up to six legible silhouettes across 128 columns.
 
-enum class Role : uint8_t { Guest, Dali, Aliu, Laojiao, Xiaoman };
+enum class Role : uint8_t { Guest, Dali, Aliu, Laojiao, Xiaoman, Bunny, Seal };
 enum class Scene : uint8_t {
     Solo, Open, Deal, Caught, Work, Peek, Resume, Close, Fold, Nap, Rise,
     Interlude, Errand, Reach, Raise, Ride, Lower, Release, Hammer, Fan,
@@ -22,7 +22,7 @@ enum class Move : uint8_t {
 };
 enum class Prop : uint8_t { None, Table, Plans, Crate, Egg, Star, Bubble, Plane };
 enum Flag : uint8_t { Hidden=1, Slow=2, Bonus=4, Seated=8, Reverse=16, FlightLeft=32 };
-enum Look : uint8_t { Left=1, Night=2, Encore=4, Airborne=8 };
+enum Look : uint8_t { Left=1, Night=2, Encore=4, Airborne=8, Paused=16, HalfSpeed=32 };
 
 struct Actor {
     uint8_t id;     // Stable roster number, independent of character and seat.

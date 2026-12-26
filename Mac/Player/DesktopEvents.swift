@@ -4,9 +4,10 @@ enum Supply { case battery, external }
 enum Freight: Int { case parcel, large }
 
 struct WorkBreak {
-    enum Cause { case manual, sleep, display, session, fullScreen }
+    enum Cause { case manual, sleep, display, session, fullScreen, friendsOnly }
     private(set) var causes=Set<Cause>()
     var stopped: Bool { !causes.isEmpty }
+    var friendsStopped:Bool { causes.contains { $0 != .friendsOnly } }
     @discardableResult mutating func set(_ reason:Cause,_ enabled:Bool) -> Bool {
         let old=stopped
         if enabled { causes.insert(reason) } else { causes.remove(reason) }

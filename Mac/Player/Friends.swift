@@ -1,0 +1,331 @@
+import SpriteKit
+
+extension Placement {
+    // Keep the user's chosen spot. A newly arrived table or worker only
+    // borrows that space until the next change to the company.
+    func visitorOrigin(in area:CGRect,left:Bool,avoiding taken:[CGRect])->CGPoint {
+        let p=restore(in:area,wide:false,left:left)
+        let body=CGRect(origin:p,size:CGSize(width:80,height:102))
+        if !taken.contains(where:{ $0.intersects(body) }) { return p }
+        return Placement.newcomer(in:area,occupied:taken).restore(in:area,wide:false,left:left)
+    }
+}
+
+// These visitors have their own rigs and gestures. They never claim a place at
+// the card table or substitute for a named performer in a worker's story.
+enum FriendMove:String,CaseIterable {
+    case idle,look,tap,trick,carry,land,doze,sleep,wake,lift
+}
+
+struct FriendBook {
+    let id,name,species,trick:String
+    let frames:Frames
+    let clips:[FriendMove:[[Int]]]
+    let lifts:[FriendMove:[[[Int]]]]
+
+    private struct Tracks:Decodable {
+        let name,species,trick:String
+        let clips:[String:[[Int]]]
+        let lifts:[String:[[[Int]]]]
+    }
+
+    static func names(_ root:URL) throws ->[String] {
+        let dir=root.appendingPathComponent("Friends")
+        let names=try JSONDecoder().decode([String].self,from:Data(contentsOf:dir.appendingPathComponent("list.json")))
+        guard Set(names).count==names.count,names.allSatisfy({
+            !$0.isEmpty && $0.utf8.allSatisfy((97...122).contains)
+        }) else { throw CocoaError(.fileReadCorruptFile) }
+        return names
+    }
+    static func load(_ root:URL) throws ->[FriendBook] {
+        let dir=root.appendingPathComponent("Friends")
+        return try names(root).map { try FriendBook($0,folder:dir.appendingPathComponent($0)) }
+    }
+
+    private init(_ id:String,folder:URL) throws {
+        let file=folder.appendingPathComponent("tracks.json")
+        let book=try JSONDecoder().decode(Tracks.self,from:Data(contentsOf:file))
+        let atlas=try Frames(folder)
+        func valid(_ p:[Int])->Bool {
+            p.count==6 && (0..<160).contains(p[1]) && (0..<204).contains(p[2]) &&
+            atlas.fits(p[0],width:160-p[1],height:204-p[2]) &&
+            (0...160).contains(p[3]) && p[4]>0 && p[4]<=min(p[3],160-p[3]) && (0...255).contains(p[5])
+        }
+        var poses=[FriendMove:[[Int]]](),paths=[FriendMove:[[[Int]]]]()
+        for motion in FriendMove.allCases where motion != .lift {
+            guard let clip=book.clips[motion.rawValue],!clip.isEmpty,clip.allSatisfy(valid)
+            else { throw CocoaError(.fileReadCorruptFile) }
+            poses[motion]=clip
+            if motion == .carry { continue }
+            guard let rows=book.lifts[motion.rawValue],rows.count==clip.count,
+                  rows.allSatisfy({ !$0.isEmpty && $0.allSatisfy(valid) })
+            else { throw CocoaError(.fileReadCorruptFile) }
+            paths[motion]=rows
+        }
+        self.id=id
+        name=book.name
+        species=book.species
+        trick=book.trick
+        frames=atlas
+        clips=poses
+        lifts=paths
+    }
+}
+
+// The worker selection stays intact during an animal-only visit. Removing the
+// final visitor returns to the same table or solo cast, even after a restart.
+struct FriendRoster:Equatable {
+    let ids:[String]
+    private(set) var selected:Set<String>
+    private(set) var only:Bool
+    init(ids:[String],saved:[String],only:Bool) {
+        self.ids=ids
+        selected=Set(ids).intersection(saved)
+        self.only=only && !selected.isEmpty
+    }
+    var saved:[String] { ids.filter(selected.contains) }
+    mutating func toggle(_ id:String) {
+        guard ids.contains(id) else { return }
+        if !selected.insert(id).inserted { selected.remove(id) }
+        if selected.isEmpty { only=false }
+    }
+    mutating func showAll() { selected=Set(ids) }
+    mutating func focus(_ id:String) {
+        guard ids.contains(id) else { return }
+        selected=[id]
+        only=true
+    }
+    mutating func toggleWorkers() {
+        if selected.isEmpty { showAll() }
+        only = !only && !selected.isEmpty
+    }
+    mutating func dismiss() { selected=[];only=false }
+}
+
+final class FriendStage:SKScene {
+    let book:FriendBook
+    private let cast=SKNode()
+    private let body=SKSpriteNode()
+    private let shadow=SKSpriteNode()
+    private var current:Frames.Tile?
+    private var displayed = -1
+    private var left:Bool
+    private(set) var motion=FriendMove.idle
+    private(set) var sample=0
+    private var raising=[[Int]]()
+    private var previous:TimeInterval?
+    private var fraction=0.0
+    private var loops=0
+    private var nextLook=0
+    private var pending:FriendMove?
+    private var hover=false
+    private var held=false
+    private var sway=0
+    private(set) var pressed=false
+    private(set) var sleeping=false
+    private(set) var playbackPaused=false
+    private(set) var active=false
+    var slow=false
+    var ambient=true
+    var pointerEnabled=true
+    var facingLeft:Bool { left }
+    var dragging:Bool { held }
+    var count:Int { track.count }
+    private var track:[[Int]] { motion == .lift ? raising:book.clips[motion]! }
+    private var pose:[Int] { track[sample] }
+    private static let shade:SKTexture = {
+        var pixels=Data()
+        for y in 0..<12 {
+            for x in 0..<128 {
+                let a=(Double(x)-63.5)/64,b=(Double(y)-5.5)/6
+                pixels.append(contentsOf:a*a+b*b<=1 ? [38,28,59,255]:[0,0,0,0])
+            }
+        }
+        let result=SKTexture(data:pixels,size:CGSize(width:128,height:12))
+        result.filteringMode = .nearest
+        return result
+    }()
+
+    init(_ book:FriendBook,left:Bool) {
+        self.book=book
+        self.left=left
+        super.init(size:CGSize(width:160,height:204))
+        scaleMode = .aspectFit
+        backgroundColor = .clear
+        cast.position.x=80
+        cast.xScale=left ? -1:1
+        addChild(cast)
+        shadow.texture=Self.shade
+        cast.addChild(shadow)
+        body.anchorPoint=CGPoint(x:0,y:1)
+        body.zPosition=1
+        cast.addChild(body)
+    }
+    required init?(coder:NSCoder) { fatalError() }
+
+    func enter(phase:Int=0) {
+        guard !active else { return }
+        active=true
+        loops=0
+        nextLook=2+phase%3
+        resetClock()
+        begin(sleeping ? .sleep:.idle)
+        sample=phase%count
+        draw()
+    }
+    func leave() {
+        active=false
+        pressed=false
+        held=false
+        hover=false
+        pending=nil
+        raising=[]
+        motion = .idle
+        sample=0
+        current=nil
+        displayed = -1
+        body.texture=nil
+        shadow.isHidden=true
+        resetClock()
+    }
+    func pause(_ flag:Bool) {
+        playbackPaused=flag
+        resetClock()
+        view?.isPaused=playbackPaused || !active
+    }
+    private func resetClock() { previous=nil;fraction=0 }
+
+    private func draw() {
+        let p=pose
+        if displayed != p[0] {
+            let picture=book.frames.tile(p[0])
+            body.texture=picture.texture
+            body.size=picture.texture.size()
+            current=picture
+            displayed=p[0]
+        }
+        body.position=CGPoint(x:p[1]-80,y:204-p[2])
+        shadow.isHidden=p[5]==0
+        shadow.alpha=CGFloat(p[5])/255
+        shadow.size=CGSize(width:p[4]*2,height:12)
+        shadow.position=CGPoint(x:p[3]-80,y:14)
+    }
+
+    // This is the clicked texel in the current pose, not the surrounding
+    // rectangle or the contact shadow. Desktop points start at top left.
+    func hit(_ p:CGPoint)->Bool {
+        guard active,pointerEnabled,!playbackPaused,p.x>=0,p.y>=0,p.x<80,p.y<102,
+              let mask=current?.mask else { return false }
+        let x=Int(p.x*2),y=Int(p.y*2)
+        return mask.contains((left ? 159-x:x)-pose[1],y-pose[2])
+    }
+    func approach(_ p:CGPoint) {
+        let front=left ? 40-p.x:p.x-40
+        let near=(0...86).contains(front) && (-15...100).contains(p.y)
+        defer { hover=near }
+        if active && !playbackPaused && !pressed && !sleeping && pointerEnabled && ambient &&
+            motion == .idle && !hover && near {
+            begin(.look)
+            draw()
+        }
+    }
+    func press(_ p:CGPoint)->Bool {
+        guard !pressed,hit(p) else { return false }
+        pressed=true
+        return true
+    }
+    func drag() {
+        guard active,pressed,!held,!playbackPaused else { return }
+        pending=nil
+        held=true
+        sleeping=false
+        if motion == .lift || motion == .carry { return }
+        raising=book.lifts[motion]![sample]
+        begin(.lift)
+        draw()
+    }
+    func release(cancel:Bool=false,double:Bool=false) {
+        guard pressed else { return }
+        pressed=false
+        if held {
+            held=false
+            settle()
+        } else if !cancel {
+            if sleeping { nap(false) }
+            else { play(double ? .trick:.tap) }
+        }
+    }
+    func play(_ move:FriendMove) {
+        guard active,!playbackPaused,!held,!sleeping,move == .tap || move == .trick else { return }
+        if motion == .idle {
+            begin(move)
+            draw()
+        } else if motion != .trick && pending != .trick { pending=move }
+    }
+    func nap(_ sleep:Bool) {
+        guard active,sleeping != sleep else { return }
+        if playbackPaused { pause(false) }
+        if pressed { release(cancel:true) }
+        sleeping=sleep
+        pending=nil
+        if sleep && motion == .idle { begin(.doze) }
+        if !sleep && motion == .sleep { begin(.wake) }
+        draw()
+    }
+
+    private func begin(_ move:FriendMove) {
+        motion=move
+        sample=0
+    }
+    private func settle() {
+        guard motion == .carry else { return }
+        // Finish the shortest arc of the hanging sway before weight returns.
+        if sample==0 { begin(.land);draw() }
+        else { sway=sample<=count/2 ? -1:1 }
+    }
+    private func step() {
+        // A hover often starts just before the click. Retrace a short
+        // glance or finish the return, without cutting the ears or paws.
+        if motion == .look && (pending != nil || sleeping) {
+            if sample>0 && sample<count/2 { sample=max(0,sample-2);return }
+            if sample==0 { sample=count-1 }
+            else { sample=min(count-1,sample+1) }
+        }
+        if motion == .carry && !held {
+            let distance=sway<0 ? sample:count-sample
+            if distance<=3 { begin(.land) }
+            else { sample+=sway*3 }
+            return
+        }
+        sample+=1
+        guard sample==count else { return }
+        switch motion {
+        case .lift:
+            begin(.carry)
+            raising=[]
+            if !held { settle() }
+        case .carry: sample=0
+        case .sleep,.doze:
+            begin(sleeping ? .sleep:.wake)
+        default:
+            if motion == .idle { loops+=1 }
+            if sleeping { begin(.doze) }
+            else if let move=pending { pending=nil;begin(move) }
+            else if ambient && loops>=nextLook && !pressed {
+                nextLook=loops+2+loops%3
+                begin(.look)
+            } else { begin(.idle) }
+        }
+    }
+    override func update(_ currentTime:TimeInterval) {
+        guard active,!playbackPaused else { return }
+        defer { previous=currentTime }
+        guard let previous else { return }
+        fraction+=min(3,max(0,currentTime-previous)*60)*(slow ? 0.5:1)
+        let ticks=Int(fraction+0.000001)
+        if ticks==0 { return }
+        fraction-=Double(ticks)
+        for _ in 0..<ticks { step() }
+        draw()
+    }
+}

@@ -84,7 +84,13 @@ bool passenger(Scene scene) {
     return scene==Scene::Ride || scene==Scene::Evict || scene==Scene::Stow;
 }
 bool rolling(Scene scene) { return scene>=Scene::Cart && scene<=Scene::Stow; }
-constexpr int HalfLoad=13, CarryMark=HalfLoad+10;
+int cartSide(const Snapshot &s) { return s.count>=5 ? 8 : 13; }
+int loadSide(const Snapshot &s) {
+    if (rolling(s.scene)) return cartSide(s);
+    if (s.scene==Scene::Parcel) return 6;
+    if (s.count>=5) return s.scene==Scene::Solo ? 6 : 12;
+    return 19;
+}
 
 enum Mouth { Frown, Grin, Gasp };
 struct Pose {
@@ -93,6 +99,7 @@ struct Pose {
     Mouth lips;
     Point left, right;
     int bootL, bootR, swing;
+    bool tucked;
 
     Point &hand(int d) { return d>0 ? right : left; }
     int crown() const { return eye-8+cap; }
@@ -113,16 +120,19 @@ void portrait(Ink b, const Actor &a, const Pose &p) {
     b.pixel(x-7*d,y+2);
     if (glasses) {
         // Three alternating plaits end in a ribbon outside the shoulder.
+        // Fold the plait across the sleeve when the neighbouring seat is close.
+        int base=p.tucked ? p.x : x, length=p.tucked ? 7:10;
         for (int j=0; j<3; ++j) {
-            int u=x-(10+(j&1))*d, v=y+1+2*j;
+            int u=base-(length+(j&1))*d, v=y+1+2*j;
             b.rect(u-1,v,3,2);
             b.pixel(u+d,v,false);
         }
-        b.line(x-8*d,y,x-10*d,y+1);
-        b.rect(x-11*d-2,y+7,5,1);
-        b.rect(x-11*d-1,y+8,3,1);
-        b.pixel(x-10*d,y+6);
-        b.pixel(x-11*d,y+9);
+        int bow=base-(p.tucked ? 7:11)*d;
+        b.line(x-8*d,y,base-length*d,y+1);
+        b.rect(bow-2,y+7,5,1);
+        b.rect(bow-1,y+8,3,1);
+        b.pixel(base-length*d,y+6);
+        b.pixel(bow,y+9);
     }
     if (!glasses) x+=d;
     for (int k=-1; k<=1; k+=2) {
@@ -199,7 +209,7 @@ void arm(Ink b, int sx, int sy, Point wrist, int side) {
 }
 
 void worker(Ink b, const Actor &a, const Pose &p) {
-    const int x=p.x, y=p.feet, cx=(x+p.head)/2;
+    const int x=p.x, y=p.feet, cx=p.tucked ? x : (x+p.head)/2;
     int shoulder=p.eye+5;
     for (int k=-1; k<=1; k+=2) {
         int ankle=x+k*(4+p.stride)+(k<0 ? p.bootL : p.bootR);
@@ -239,7 +249,8 @@ void shift(Pose &p, int horizontal, int vertical) {
 }
 
 int motionTime(const Snapshot &s, const Actor &a) {
-    return a.duration || a.frame ? int(a.frame) : int(s.tick%3600);
+    if (a.duration || a.frame || a.move==Move::Nap || (a.look & Paused)) return int(a.frame);
+    return int(s.tick%3600);
 }
 
 void soloPose(Pose &p, const Actor &a, int f) {
@@ -302,11 +313,18 @@ void soloPose(Pose &p, const Actor &a, int f) {
         shift(p,d*mix(0,2,reach,20),1);
         p.hand(-d)={x-d*7,y-mix(6,17,reach,20)};
         break;
-    case Move::Nap:
+    case Move::Nap: {
+        int depth=clamp(f,0,60);
+        shift(p,mix(0,2*d,depth,60),mix(0,4,depth,60));
+        p.blink=depth>=28;
+        p.cap=int(p.blink);
+        if (depth>=35) p.lips=Gasp;
+        break;
+    }
     case Move::Wake:
-        shift(p,d,a.move==Move::Nap ? 2+(f/31)%2 : mix(2,0,age,48));
-        p.blink=a.move==Move::Nap || age<28;
-        p.cap=p.blink;
+        shift(p,-d,-pulse(f,7,8,2)+pulse(f,17,6,2));
+        p.blink=f>=14 && f<=19;
+        p.cap=-pulse(f,10,8,2);
         p.lips=Gasp;
         break;
     case Move::Type:
@@ -435,18 +453,21 @@ void wagonPose(Pose &p, const Snapshot &s, const Actor &a) {
     bool driver=a.role==(stow ? Role::Laojiao : Role::Aliu);
     bool marshal=!stow && a.role==Role::Laojiao;
     bool turn=driver && a.role==Role::Aliu;
-    int start=s.count>3 ? 44 : 61;
-    int axle=s.prop==Prop::Crate ? s.x : f<150 ? start : 34;
-    int offset=driver ? CarryMark : a.role==Role::Dali ? -CarryMark : 0;
-    int mark=marshal ? (s.count>3 ? 87 : 110) : axle+offset;
+    const bool compact=s.count>=5;
+    int start=s.count==6 ? 28 : s.count==5 ? 31 : s.count>3 ? 44 : 61;
+    int end=compact ? 25 : 34;
+    int axle=s.prop==Prop::Crate ? s.x : f<150 ? start : end;
+    int span=compact ? 16 : 23;
+    int offset=driver ? span : a.role==Role::Dali ? -span : 0;
+    int mark=marshal ? (s.count==6 ? 61 : s.count==5 ? 66 : s.count>3 ? 87 : 110) : axle+offset;
     int enter=turn ? 26 : 4, arrive=marshal ? 34 : 57;
-    int leave=marshal ? 243 : 351;
+    int leave=marshal && s.count<=3 ? 243 : 351;
     int x=f<leave ? mix(a.x,mark,f-enter,arrive-enter) : mix(mark,a.x,f-leave,turn ? 19 : 49);
     p.head=p.x=x;
     p.left.x=x-8; p.right.x=x+8;
     if (f<arrive) walk(p,a.x,mark);
     else if (f>=leave) walk(p,mark,a.x);
-    else if (!marshal && !rider(s,a)) walk(p,start+offset,34+offset);
+    else if (!marshal && !rider(s,a)) walk(p,start+offset,end+offset);
     if (turn && f>=15 && f<385) p.dir=p.gaze=-1;
     if (marshal) {
         int wave=pulse(f,cart ? 178 : 186,23,9)+pulse(f,cart ? 204 : 231,22,10);
@@ -469,7 +490,7 @@ void wagonPose(Pose &p, const Snapshot &s, const Actor &a) {
     int side=driver ? -1 : 1;
     int effort=pulse(f,74,15,2)+pulse(f,317,15,2)+pulse(f,202,43,1);
     shift(p,side*mix(0,1+(!driver && !stow && effort>0),grip,18),mix(0,s.y>27 ? 2 : 1,grip,18));
-    int edge=driver ? axle+HalfLoad-1-int(handleY(s)<20) : axle-HalfLoad;
+    int edge=driver ? axle+cartSide(s)-1-int(handleY(s)<20) : axle-cartSide(s);
     int y=driver ? clamp(handleY(s),0,s.y-4) : s.y-4;
     p.hand(side)={mix(x+side*8,edge,grip,18),mix(p.feet-6,y,grip,18)};
     p.hand(-side).x=x-side*6;
@@ -554,7 +575,7 @@ void scenePose(Pose &p, const Snapshot &s, const Actor &a) {
     } else if (s.prop==Prop::Crate) {
         int side=x<s.x ? 1 : -1;
         bool small=s.scene==Scene::Parcel;
-        int edge=s.x-side*(small ? 6 : 19);
+        int edge=s.x-side*loadSide(s);
         int t=s.scene==Scene::Reach ? f-(dali ? 0 : 21) : s.scene==Scene::Release ? 69-f : 69;
         int reach=clamp(t-42,0,27);
         if (small && dali && distance(s.x-x)<16) {
@@ -570,29 +591,57 @@ void scenePose(Pose &p, const Snapshot &s, const Actor &a) {
     }
 }
 
+bool closeQuarters(const Snapshot &s, const Actor &a, int direction) {
+    if (a.role==Role::Xiaoman && s.count>=5) return true;
+    for (int i=0; i<s.count; ++i) {
+        const Actor &other=s.actors[i];
+        if (other.role!=Role::Bunny && other.role!=Role::Seal) continue;
+        int ahead=(int(other.x)-a.x)*direction;
+        // Each friend can use eight columns either side of its centre.
+        // Both the braid and a swinging arm can trail behind the shoulder.
+        // Handheld props fly ahead of it.
+        if ((a.role==Role::Xiaoman || a.move==Move::Walk) && distance(ahead)<=24) return true;
+        if (ahead>0 && ((a.move>=Move::Type && a.move<=Move::Heat && ahead<=30) ||
+                        ((a.move==Move::Throw || a.move==Move::Catch) && ahead<=22) ||
+                        (a.move==Move::Plane && ahead<=37) ||
+                        (a.move==Move::Gum && ahead<=27))) return true;
+    }
+    return false;
+}
+
 Pose pose(const Snapshot &s, const Actor &a) {
     int x=a.x, y=a.y, d=(a.look & Left) ? -1 : 1;
-    int sceneFrame=s.frame;
     // USB carries unsigned column numbers. Finish the last half-step off-panel.
     if (s.scene==Scene::Errand && a.role==Role::Dali && a.move==Move::Walk && x<19)
         x-=mix(15,0,x,19);
     int f=motionTime(s,a);
     Pose p{x,y,x,y-16,d,d,0,0,(f+a.id*41)%159<5,
-           a.role==Role::Aliu || a.role==Role::Xiaoman ? Grin : Frown,{x-8,y-6},{x+8,y-6},0,0,0};
+           a.role==Role::Aliu || a.role==Role::Xiaoman ? Grin : Frown,{x-8,y-6},{x+8,y-6},0,0,0,
+           closeQuarters(s,a,d)};
     if (!trio(a.role) || s.scene==Scene::Solo || s.scene==Scene::Errand || s.scene==Scene::Interlude)
         soloPose(p,a,f);
-    else if (s.scene==Scene::Nap || s.scene==Scene::Rise) {
-        int lag=a.role==Role::Aliu ? 0 : a.role==Role::Dali ? 37 : 78;
-        int age=s.scene==Scene::Nap ? sceneFrame-lag : 30-2*(sceneFrame-lag/9);
-        if (age>0) {
-            shift(p,d,mix(0,2,age,27)+int(age>39 && (age/32)%2));
-            p.blink=age>=16;
-            p.cap=int(p.blink);
-            if (p.blink) p.lips=Gasp;
-        }
-    } else if (rolling(s.scene)) wagonPose(p,s,a);
+    else if (s.scene==Scene::Nap || s.scene==Scene::Rise) soloPose(p,a,f);
+    else if (rolling(s.scene)) wagonPose(p,s,a);
     else scenePose(p,s,a);
-    if (s.count>=5 && a.move==Move::Rest) { ++p.left.x; --p.right.x; }
+    if (s.count>=5 && a.move==Move::Rest && (s.scene==Scene::Solo || !trio(a.role))) {
+        ++p.left.x; --p.right.x;
+    }
+    if (p.tucked) {
+        p.head=clamp(p.head,x-1,x+1);
+        int reach=a.move==Move::Coffee ? 4 : a.move==Move::Heat ? 3 :
+                  a.move==Move::Firefly || a.move==Move::Cell ? 6 : 7;
+        for (int side=-1; side<=1; side+=2) {
+            Point &w=p.hand(side);
+            int extent=side==d ? reach : 7;
+            w.x=clamp(w.x,x-extent,x+extent);
+        }
+        if (a.move==Move::Plane) {
+            int lean=clamp(f-12,0,15)-clamp(f-209,0,15);
+            p.head=x-d*mix(0,3,lean,15);
+            p.hand(d).x=x+d*mix(7,9,lean,15);
+            if (f>=123 && f<174) p.gaze=-d;
+        }
+    }
     return p;
 }
 
@@ -603,6 +652,8 @@ void sleeping(Ink b, int x, int y, int f) {
     b.line(x+2,y,x-2,y+4);
     b.rect(x-2,y+4,5,1);
 }
+#include "Friends.inc"
+
 void plane(Ink b, int x, int y, int d) {
     b.line(x-5*d,y-3,x+5*d,y);
     b.line(x-5*d,y+2,x+5*d,y);
@@ -636,30 +687,32 @@ void individual(Ink b, const Actor &a, const Pose &p, int f, bool linked) {
     case Move::Yawn:
         if (p.lips==Gasp) b.box(p.head-3*d-2,p.eye+3,5,4);
         break;
-    case Move::Nap: sleeping(b,x+11*d,e-10,f); break;
+    case Move::Nap:
+        if (f>=35) sleeping(b,x+5*d,e-14,clamp(f-43,0,17)*3);
+        break;
     case Move::Wake:
     case Move::Pat:
     case Move::Cheer:
-        if (f%50<26) b.spark(p.head+d*9,e-5,d);
+        if (f%50<26) b.spark(p.tucked ? x+d*6:p.head+d*9,e-5,d);
         break;
     case Move::Type:
-        b.box(x-10,y-5,21,5);
+        b.box(x-(p.tucked ? 9:10),y-5,p.tucked ? 19:21,5);
         for (int i=-4; i<=4; ++i) b.pixel(x+2*i,y-3);
         b.rect(x-5,y-2,10,1);
         if (extra && f>103 && f<165) {
             int t=clamp(f-104,0,48);
-            b.box(x+d*mix(12,0,t,18)-1,clamp(y-5-arc(t,48,22),1,30),3,3);
+            b.box(x+d*mix(p.tucked ? 8:12,0,t,18)-1,clamp(y-5-arc(t,48,22),1,30),3,3);
         }
         break;
     case Move::Cinema: {
-        int tub=x-6*d;
+        int tub=x-(p.tucked ? 5:6)*d;
         b.box(tub-4,y-8,9,8);
         for (int k=-2; k<=2; k+=2) b.rect(tub+k,y-6,1,5);
         b.rect(tub-3,y-9,7,1); b.pixel(tub+1,y-10); b.pixel(tub-2,y-10);
         if (f>=86 && f<=118) {
             int t=f-86;
             int j=clamp(mix(y-12,e+3,t,32)-arc(t,32,15),0,30);
-            b.rect(x+d*mix(10,2,t,32),j,2,2);
+            b.rect(x+d*mix(p.tucked ? 8:10,2,t,32),j,2,2);
         }
         break;
     }
@@ -673,11 +726,12 @@ void individual(Ink b, const Actor &a, const Pose &p, int f, bool linked) {
         b.box(u-3,v-6,7,8);
         b.rect(u-1,v-7,3,1);
         b.rect(u-1,v-1-(f/15)%4,3,1+(f/15)%4);
-        if (extra && f>99 && f<156) b.spark(u+3*d,v-7,d);
+        if (extra && f>99 && f<156) b.spark(p.tucked ? u:u+3*d,v-7,d);
         break;
     case Move::Heat:
         for (int k=-2; k<=2; ++k) {
             int w=u+d*(2+3*k+((f/6)&1));
+            if (p.tucked) w=x+d*(2+3*k);
             int h=v-9+distance(k);
             b.line(u,v,w,h);
             b.rect(w-1,h,3,1);
@@ -692,22 +746,35 @@ void individual(Ink b, const Actor &a, const Pose &p, int f, bool linked) {
         break;
     case Move::Gum:
         if (!linked && f<137) {
-            int r=mix(0,extra ? 7 : 5,f-39,87);
+            int r=mix(0,p.tucked ? (extra ? 4 : 3) : (extra ? 7 : 5),f-39,87);
             if (r) b.bubble(p.head+(r+4)*d,e+3,r);
-        } else if (f<150 && f>=137) b.spark(x+d*10,e+3,d);
+        } else if (f<150 && f>=137) b.spark(x+d*(p.tucked ? 8 : 10),e+3,d);
         break;
     case Move::Plane:
         if (!linked && f>36 && f<209) {
             int flight=pulse(f,148,61,9);
-            plane(b,u+d*flight,v-3-flight,f>156 ? -d : d);
+            int face=f>156 ? -d : d;
+            if (p.tucked) {
+                // Bank over the cap and return to the hand without cutting
+                // through the next seat. Keep the folded wing and nose intact.
+                int lift=clamp(f-83,0,38)-clamp(f-170,0,38);
+                face=f>148 ? d : -d;
+                int cx=u+d*((face!=d)-pulse(f,148,26,12)), cy=mix(v-3,2,lift,38);
+                b.line(cx-2*face,cy-2,cx+3*face,cy);
+                b.line(cx-2*face,cy+2,cx+3*face,cy);
+                b.line(cx-2*face,cy-2,cx,cy);
+                b.line(cx-2*face,cy+2,cx,cy);
+                b.line(cx,cy,cx+2*face,cy);
+            } else plane(b,u+d*flight,v-3-flight,face);
         }
         break;
     case Move::Firefly:
         b.box(u-3,v-5,7,7); b.rect(u-2,v-6,5,1);
         b.star(u,v-2,1);
         if (f>105 && f<210) {
-            b.star(x+11*d,4+(f/13)%3);
-            if (extra) b.star(x-11*d,7-(f/11)%4,1);
+            int spread=p.tucked ? 6:11;
+            b.star(x+spread*d,4+(f/13)%3);
+            if (extra) b.star(x-spread*d,7-(f/11)%4,1);
         }
         break;
     default: break;
@@ -825,17 +892,18 @@ void trolley(Ink b, const Snapshot &s) {
     int f=s.frame, depart=s.scene==Scene::Cart ? 318 : 316;
     int x=f<112 ? mix(-16,s.x,f-77,35) : mix(s.x,-16,f-depart,22);
     if (x<=-16) return;
-    b.rect(x-14,25,29,1);
+    int radius=cartSide(s)+1;
+    b.rect(x-radius,25,2*radius+1,1);
     int top=handleY(s);
     if (top<25) {
-        b.rect(x+14,top,1,26-top);
-        b.rect(x+11,top,4,1);
+        b.rect(x+radius,top,1,26-top);
+        b.rect(x+radius-3,top,4,1);
     }
     // The tyre touches row 30. Rotate spokes by distance, including roll-in.
     const int spoke[]={1,1,0,-1,-1,-1,0,1};
     int angle=(x+16)%8;
     for (int side=-1; side<=1; side+=2) {
-        int hub=x+8*side;
+        int hub=x+(s.count>=5 ? 5 : 8)*side;
         b.rect(hub-2,27,5,3);
         b.rect(hub-1,26,3,5);
         b.rect(hub-1,27,3,3,false);
@@ -845,7 +913,7 @@ void trolley(Ink b, const Snapshot &s) {
 }
 
 void crate(Ink b, const Snapshot &s, const Pose *poses) {
-    int x=s.x, y=s.y, w=s.scene==Scene::Parcel ? 12 : rolling(s.scene) ? 2*HalfLoad : 38;
+    int x=s.x, y=s.y, w=2*loadSide(s);
     int u=x-w/2;
     b.box(u,y-8,w,9);
     b.rect(u,y-7,w,1);
@@ -985,9 +1053,13 @@ void render(const Snapshot &s, uint8_t *pixels) {
         Pose &p=poses[i];
         p=pose(s,a);
         bool linked=(s.owners & (1u<<i))!=0;
-        if (s.scene==Scene::Solo && s.prop==Prop::Crate && (linked || distance(p.x-s.x)==28)) {
+        if (a.role==Role::Bunny || a.role==Role::Seal) {
+            friendPose(b,a);
+            continue;
+        }
+        if (s.scene==Scene::Solo && s.prop==Prop::Crate && (linked || distance(p.x-s.x)==loadSide(s)+9)) {
             int side=p.x<s.x ? 1 : -1;
-            if (linked) p.hand(side)={s.x+(side>0 ? -19 : 18),s.y-4};
+            if (linked) p.hand(side)={s.x-side*loadSide(s)-int(side<0),s.y-4};
             else p.hand(side).x=p.x+side*6;
             p.hand(-side).x=clamp(p.hand(-side).x,3,124);
         }
@@ -1001,9 +1073,7 @@ void render(const Snapshot &s, uint8_t *pixels) {
         if (linked && !onCap && (a.move==Move::Throw || a.move==Move::Catch) && distance(s.x-p.x)<=16)
             p.hand(s.x>p.x ? 1 : -1)={s.x,s.y+2};
         worker(b,a,p);
-        if (s.scene==Scene::Nap && trio(a.role)) {
-            if (p.lips==Gasp) sleeping(b,p.head+11*p.dir,p.eye-10,motionTime(s,a));
-        } else individual(b,a,p,motionTime(s,a),linked);
+        individual(b,a,p,motionTime(s,a),linked);
     }
     switch (s.prop) {
     case Prop::Table:
@@ -1014,7 +1084,9 @@ void render(const Snapshot &s, uint8_t *pixels) {
     case Prop::Star:
         if (s.scene==Scene::Solo && s.focus) {
             int x=s.x, y=s.y;
-            int lift=((s.tick/5)&1) ? 1:2;
+            int lift=1;
+            for (int i=0; i<s.count; ++i) if (s.actors[i].id==s.focus)
+                lift=((motionTime(s,s.actors[i])/5)&1) ? 1:2;
             b.box(x-1,y-1,3,4);
             for (int d=-1;d<=1;d+=2) {
                 b.pixel(x+2*d,y-1);

@@ -23,7 +23,7 @@ def check(exe):
             assert select.select([process.stdout],[],[],2)[0], 'no Swift event'
             return process.stdout.readline().decode().strip()
 
-        def hello(nonce, session=0, seq=0, display=1, press=0, art=1):
+        def hello(nonce, session=0, seq=0, display=1, press=0, art=2):
             raw=struct.pack('<BBIIIBB',1,art,nonce,session,seq,display,press)
             return envelope(b'H',raw)
 
@@ -46,7 +46,7 @@ def check(exe):
                 version,art,challenge,session,seq,tick=struct.unpack_from('<BBIIII',payload)
                 if challenge!=nonce:
                     continue
-                assert version==art==1 and session and tick
+                assert version==1 and art==2 and session and tick
                 assert len(payload)==50 and payload[29]==2 and payload[30]==9 and payload[40]==4
                 return session,seq
             raise RuntimeError('no current session')
@@ -54,7 +54,7 @@ def check(exe):
         assert event()=='STATE waiting'
         os.write(master,b'ESP boot\n@H000000\n'+hello(91)[:-7]+b'000000\n')
         assert not select.select([master],[],[],0.15)[0], 'sent before identification'
-        os.write(master,hello(92,art=99))
+        os.write(master,hello(92,art=1))
         assert event()=='STATE mismatch'
         assert not select.select([master],[],[],0.08)[0]
         ok=hello(93)

@@ -20,6 +20,7 @@ compile() {
         esac
         src+=("$file")
     done
+    if [[ -f "$path/Friends.swift" ]]; then src+=(-D WINDOW_FRIENDS); fi
     swiftc -swift-version 5 -O -j 5 -parse-as-library "${src[@]}" \
         Tests/{Surface,LaunchChecks}.swift -o "$out/$name"
 }

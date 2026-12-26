@@ -9,6 +9,7 @@ import AppKit
     private var port:PocketPort?
     private var state:PocketPort.State?
     private var clock:Timer?
+    private var activity:NSObjectProtocol?
     private let snapshot:()->Pocket.Show
     private let press:()->Void
 
@@ -25,6 +26,7 @@ import AppKit
     }
     private func update(_ next:PocketPort.State?) {
         state=next
+        if next != .connected { keepTime(false) }
         status.title=next?.title ?? "选你的 ESP32 串口连接"
         item.title=next.map { "口袋工地 · "+$0.title } ?? "口袋工地 · ESP32"
     }
@@ -49,7 +51,14 @@ import AppKit
             if state == .waiting || state == .missing || state == .busy || state == .denied {
                 menu.addItem(withTitle:"重新连接这个串口",action:#selector(retry),keyEquivalent:"").target=self
             }
-            let help=menu.addItem(withTitle:"按板上外接键点播，蛋弹起时再按可换人",action:nil,keyEquivalent:"")
+            let live=snapshot()
+            let title:String
+            if live.hidden { title="桌面已收工，开工时继续同步" }
+            else if live.actors.allSatisfy({ $0.role == .bunny || $0.role == .seal }) {
+                title="外接键点播醒着的小动物，轮流表演"
+            } else if live.scene == .solo { title="外接键点播工友的拿手戏" }
+            else { title="外接键点播，蛋弹起时再按可换人" }
+            let help=menu.addItem(withTitle:title,action:nil,keyEquivalent:"")
             help.isEnabled=false
             menu.addItem(withTitle:"断开小屏",action:#selector(disconnect),keyEquivalent:"").target=self
         }
@@ -81,7 +90,18 @@ import AppKit
     }
     @objc func refresh() {
         guard let port else { return }
-        port.submit(snapshot())
+        let show=snapshot()
+        keepTime(state == .connected && !show.hidden)
+        port.submit(show)
+    }
+    private func keepTime(_ on:Bool) {
+        if on && activity==nil {
+            activity=ProcessInfo.processInfo.beginActivity(options:.userInitiatedAllowingIdleSystemSleep,
+                                                          reason:"让 ESP32 小屏跟随桌面动作")
+        } else if !on,let activity {
+            ProcessInfo.processInfo.endActivity(activity)
+            self.activity=nil
+        }
     }
     @objc func disconnect() {
         clock?.invalidate()

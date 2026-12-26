@@ -305,27 +305,31 @@ def color_books(source,target,groups,hashes):
     by_role = {}
     for folder,group in groups.items():
         parts = folder.relative_to(source).parts
+        if len(parts)==2 and parts[0]=='Friends':
+            by_role[parts] = [folder]
+            continue
         if len(parts)<2 or parts[0] not in ('Characters','Toys','Moments','Visits','Lantern','Show','Events','Hatch'):
             continue
         if len(group)==1 and folder in outfits:
             continue
         role = parts[1]
         if (source/'Characters'/role/'character.json').is_file():
-            by_role.setdefault(role,[]).append(folder)
+            by_role.setdefault(('Characters',role),[]).append(folder)
 
     def samples(folders):
         for folder in folders:
             banks = [Original(src) for src,_ in groups[folder]]
             count = len(banks[0].blocks)
-            for i in np.linspace(0,count-1,min(48,count),dtype=int):
+            limit = 144 if folder.parent.name=='Friends' else 48
+            for i in np.linspace(0,count-1,min(limit,count),dtype=int):
                 _,_,w,h = banks[0].blocks[i]
                 yield neighbors.join([bank.read(i) for bank in banks],w,h)
 
     books = {}
-    for role,folders in by_role.items():
+    for (section,role),folders in by_role.items():
         lanes = max(len(groups[f]) for f in folders)
         folders = [f for f in folders if len(groups[f])==lanes]
-        path = target/'Characters'/role/'neighbors.bin'
+        path = target/section/role/'neighbors.bin'
         stamp = path.with_name('.packed')
         digest = hashlib.sha256(Path(neighbors.__file__).read_bytes())
         for folder in folders:

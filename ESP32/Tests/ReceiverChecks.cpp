@@ -35,6 +35,35 @@ static std::string edit(std::string s,int offset,int value) {
     return s;
 }
 
+static void checkSeats(const std::string &line) {
+    // A full-length frame still fits the receiver. Artwork 1 cannot represent
+    // either visitor or a per-actor clock, and must not bind the session.
+    Receiver rx;
+    rx.start(701);
+    assert(line.size()==187 && !feed(rx,edit(line,1,1),0));
+    assert(rx.updateNeeded() && !rx.session());
+    assert(!feed(rx,edit(line,81,7),0) && !rx.session()); // unknown seat-six role
+    assert(!feed(rx,edit(line,82,64),0) && !rx.session()); // unknown look bit
+    assert(feed(rx,line,1) && !rx.updateNeeded());
+    const Snapshot now=rx.sample(1), later=rx.sample(101);
+    const Actor expected[]={
+        {1,Role::Dali,Night,Move::Walk,40,180,10,30},
+        {2,Role::Aliu,0,Move::Nap,55,0,31,30},
+        {3,Role::Laojiao,Left,Move::Plane,225,228,52,30},
+        {4,Role::Xiaoman,Paused,Move::Pat,17,60,79,30},
+        {254,Role::Bunny,Paused,Move::Rest,0,0,99,30},
+        {255,Role::Seal,Left|HalfSpeed,Move::Cheer,130,216,118,30}
+    };
+    const int after[]={46,55,227,17,0,133};
+    assert(now.count==6 && later.tick==606);
+    for (int i=0;i<now.count;++i) {
+        const Actor &a=now.actors[i], &b=expected[i];
+        assert(a.id==b.id && a.role==b.role && a.look==b.look && a.move==b.move);
+        assert(a.frame==b.frame && a.duration==b.duration && a.x==b.x && a.y==b.y);
+        assert(later.actors[i].frame==after[i] && rx.sample(501).actors[i].frame==after[i]);
+    }
+}
+
 // Record commands together with the number of successful data transfers.
 // Software waits are separate from I2C transmission time.
 static std::vector<int> startup;
@@ -97,7 +126,8 @@ int main(int argc,char **) {
     std::vector<std::string> lines;
     std::string line;
     while (std::getline(std::cin,line)) lines.push_back(line+"\n");
-    assert(lines.size()==9 && lines[0].size()==127 && lines[5].size()==67);
+    assert(lines.size()==10 && lines[0].size()==127 && lines[5].size()==67);
+    checkSeats(lines[9]);
     Receiver rx;
     rx.start(0x1234abcd);
     assert(!feed(rx,"boot log\n@S0"+std::string(8192,'0')+"\n",0));
@@ -129,6 +159,6 @@ int main(int argc,char **) {
     assert(feed(rx,lines[6],0xfffffff0) && rx.sample(24).frame==41);
     assert(feed(rx,lines[7],25) && !feed(rx,lines[8],26));
     assert(rx.sample(1425).flags==Hidden);
-    std::cout<<"PASS Swift → board, framing, checksum, version, joins, privacy pause, "
+    std::cout<<"PASS Swift → board, six seats, individual clocks, artwork 1→2, framing, checksum, joins, privacy pause, "
                "owner, loss, order, stale session, timer wrap, LCD RAM and I2C retry\n";
 }

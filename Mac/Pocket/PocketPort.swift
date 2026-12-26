@@ -8,9 +8,9 @@ final class PocketPort {
         case waiting, missing, connected, noLCD, busError, mismatch, busy, denied
         var title:String {
             switch self {
-            case .waiting:return "等待工友板回应"
+            case .waiting:return "等待 ESP32 回应"
             case .missing:return "连接已断开，等待原接口"
-            case .connected:return "小屏已连接"
+            case .connected:return "小屏同步中"
             case .noLCD:return "已接主板，未找到 0x3F 屏幕"
             case .busError:return "屏幕没有响应，检查接线"
             case .mismatch:return "请更新小屏固件"
@@ -189,11 +189,15 @@ final class PocketPort {
         guard !stopped,fd>=0,challenge != 0 else { return }
         if partial.isEmpty {
             let (show,stamp)=latest(now)
+            // A delayed UI tick isn't a departure. Do not flash an empty
+            // roster or feed the watchdog with expired samples. Explicit
+            // hides are fresh snapshots and still go out immediately.
+            guard let stamp else { return }
             guard stamp != lastSample || now-lastSend>=0.3 else { return }
             guard now-lastSend>=0.03 || show.hidden else { return }
             sequence &+= 1
             partial=Pocket.packet(show,challenge:challenge,session:session,sequence:sequence,
-                                  tick:UInt32(truncatingIfNeeded:UInt64((stamp ?? now)*60)))
+                                  tick:UInt32(truncatingIfNeeded:UInt64(stamp*60)))
             lastSend=now
             lastSample=stamp
         }

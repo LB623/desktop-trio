@@ -157,7 +157,7 @@ def child(slave, mode):
     sys.exit(result)
 
 
-def hello(nonce=701, session=0, sequence=0, lcd=1, press=0, protocol=1, art=1):
+def hello(nonce=701, session=0, sequence=0, lcd=1, press=0, protocol=1, art=2):
     return envelope(b"H", struct.pack("<BBIIIBB", protocol, art, nonce, session, sequence, lcd, press))
 
 
@@ -211,7 +211,7 @@ class Board:
         body = bytes.fromhex(line[2:-4].decode())
         assert envelope(b"S", body) == line + b"\n"
         protocol, art, nonce, session, sequence, tick = struct.unpack_from("<BBIIII", body)
-        assert protocol == art == 1 and nonce == 701 and session and sequence
+        assert protocol == 1 and art == 2 and nonce == 701 and session and sequence
         hidden = body[18] == 1
         assert (len(body), body[29]) == ((30, 0) if hidden else (70, 4))
         if not hidden:
@@ -256,7 +256,7 @@ def listen():
 
 
 def failures():
-    for frame, message in ((hello(art=2), "请更新小屏固件"), (hello(protocol=2), "请更新小屏固件"),
+    for frame, message in ((hello(art=1), "请更新小屏固件"), (hello(protocol=2), "请更新小屏固件"),
                            (hello(session=91, sequence=3), "主板仍有会话"),
                            (hello(lcd=0), "未找到 0x3F"), (hello(lcd=2), "屏幕没有响应")):
         with Board() as board:

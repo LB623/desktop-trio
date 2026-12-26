@@ -304,21 +304,26 @@ final class Theatre: SKScene {
         }
     }
 
-    private func sleepPose(_ f:Int) {
+    func nod(for id:String)->(depth:Int,age:Double) {
+        let delay=id=="aliu" ? 0 : id=="dali" ? 37 : 78
         let waking=clock.beat == .rise
-        let now=waking ? clock.wakeAt : f
+        let now=waking ? clock.wakeAt : clock.frame
+        let age=Double(max(0,now-delay))
+        let u=waking ? min(1,Double(max(0,clock.frame-delay/9))/24) : 0
+        let d=age>0 ? Interaction.nod(age)*(1-u*u*(3-2*u)) : 0
+        return (Int(d.rounded()),age)
+    }
+
+    private func sleepPose() {
         for cloud in dreams {
             let id=cloud.owner
             let center=id=="dali" ? 61 : id=="aliu" ? 153 : 245
-            let delay=id=="aliu" ? 0 : id=="dali" ? 37 : 78
-            let age=Double(max(0,now-delay))
+            let pose=nod(for:id)
             let left=id=="laojiao"
             let offset=2*(center+(left ? 40 : -40))
-            let u=waking ? min(1,Double(max(0,f-delay/9))/24) : 0
-            let d=age>0 ? Interaction.nod(age)*(1-u*u*(3-2*u)) : 0
-            actor(id,.nap,Int(d.rounded()),offset:offset,left:left)
-            if waking { cloud.clear() }
-            else { cloud.show(age:age-135,x:CGFloat(center)) }
+            actor(id,.nap,pose.depth,offset:offset,left:left)
+            if clock.beat == .rise { cloud.clear() }
+            else { cloud.show(age:pose.age-135,x:CGFloat(center)) }
         }
     }
 
@@ -465,7 +470,7 @@ final class Theatre: SKScene {
         case .hatch:
             for who in Self.company+["props"] { play(who,"hatch",f) }
             drawChoice(f)
-        case .nap,.rise: sleepPose(f)
+        case .nap,.rise: sleepPose()
         case .errand: independent(f)
         case .reach,.raise,.ride,.lower,.release: deliver(f)
         case .free:

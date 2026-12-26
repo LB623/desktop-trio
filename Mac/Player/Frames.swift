@@ -146,13 +146,14 @@ final class Frames {
             let role:URL
             if parent.lastPathComponent=="Skins" && section.deletingLastPathComponent().lastPathComponent=="Characters" {
                 role=section
-            } else if ["Toys","Events","Show","Hatch"].contains(parent.lastPathComponent) {
+            } else if ["Toys","Events","Show","Hatch","Friends"].contains(parent.lastPathComponent) {
                 role=base
             } else if ["Moments","Visits","Lantern"].contains(section.lastPathComponent) {
                 role=parent
             } else { throw CocoaError(.fileReadCorruptFile) }
             let root=role.deletingLastPathComponent().deletingLastPathComponent()
-            let url=root.appendingPathComponent("Characters").appendingPathComponent(role.lastPathComponent)
+            let home=parent.lastPathComponent=="Friends" ? "Friends":"Characters"
+            let url=root.appendingPathComponent(home).appendingPathComponent(role.lastPathComponent)
                 .appendingPathComponent("neighbors.bin").standardizedFileURL
             let book:Neighbors
             let key=Frames.identity(url)
@@ -467,6 +468,10 @@ final class Frames {
     }
 
     subscript(_ n:Int) -> SKTexture { tile(order[n]).texture }
+
+    func fits(_ id:Int,width:Int,height:Int)->Bool {
+        index.indices.contains(id) && index[id][2]<=width && index[id][3]<=height
+    }
 
     func tile(_ id:Int) -> Tile {
         let key=NSNumber(value:id)

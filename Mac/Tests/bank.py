@@ -45,6 +45,8 @@ def shared_bank(source):
 
 
 def table_path(folder):
+    if folder.parent.name=='Friends':
+        return (folder/'neighbors.bin').absolute()
     base=folder.parent if folder.name=='Pickup' else folder
     if base.parent.name=='Skins' and base.parents[2].name=='Characters':
         role=base.parent.parent

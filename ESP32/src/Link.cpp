@@ -113,7 +113,7 @@ bool Receiver::accept(uint32_t now) {
         a.id = src.u8(); a.role = Role(src.u8()); a.look = src.u8();
         a.move = Move(src.u8()); a.frame = src.u16(); a.duration = src.u16();
         a.x = src.u8(); a.y = src.u8();
-        if (!a.id || a.role > Role::Xiaoman || a.look > 15 || a.move > Move::Cheer ||
+        if (!a.id || a.role > Role::Seal || a.look > 63 || a.move > Move::Cheer ||
             a.x >= Width || a.y >= Height || (a.duration && a.frame >= a.duration))
             return false;
         for (int j=0; j<i; ++j) if (s.actors[j].id == a.id) return false;
@@ -147,7 +147,8 @@ Snapshot Receiver::sample(uint32_t now) const {
     s.frame = advance(s.frame, s.duration, (s.flags & Reverse) ? -step : step);
     for (int i=0; i<s.count; ++i) {
         Actor &a = s.actors[i];
-        a.frame = advance(a.frame,a.duration,step);
+        if (!(a.look & Paused))
+            a.frame = advance(a.frame,a.duration,int(age * ((a.look & HalfSpeed) ? 30 : 60) / 1000));
     }
     return s;
 }

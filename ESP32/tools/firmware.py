@@ -87,6 +87,7 @@ def source_package():
                                        "固件说明.md", "PROTOCOL.md", "tools/firmware.py", "tools/flash.py",
                                        "tools/probe.py")]
     files += sorted((ROOT / "include").glob("*.h")) + sorted((ROOT / "src").glob("*.cpp"))
+    files.append(ROOT / "src" / "Friends.inc")
     output = DIST / "desktop-trio-esp32-keyes-source.zip"
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as archive:

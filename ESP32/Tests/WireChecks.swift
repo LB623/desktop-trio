@@ -29,7 +29,7 @@ import Foundation
         let bytes=FileHandle.standardInput.readDataToEndOfFile()
         var replies=[Pocket.Status]()
         for byte in bytes { if let h=reader.read(byte) { replies.append(h) } }
-        precondition(replies==[Pocket.Status(version:1,artwork:1,challenge:0x1234abcd,
+        precondition(replies==[Pocket.Status(version:1,artwork:2,challenge:0x1234abcd,
                                              session:0x3ac7,sequence:87,screen:1,presses:12)])
         var s=Pocket.Show(slow:true,seated:true,scene:.ride,frame:43,duration:169,focus:4,
                           prop:.crate,owners:5,x:64,y:26)
@@ -53,5 +53,15 @@ import Foundation
         send(1234,88,UInt32.max,UInt32.max-1)
         send(1234,88,0,2)
         send(1234,88,1,0)
+        // Fill all seats. A paused visitor and a half-speed visitor share the
+        // same wall clock as a normal, a static and a nearly finished action.
+        s=Pocket.Show()
+        s.actors=[Pocket.Actor(id:1,role:.dali,night:true,move:.walk,frame:40,duration:180,x:10),
+                  Pocket.Actor(id:2,role:.aliu,move:.nap,frame:55,x:31),
+                  Pocket.Actor(id:3,role:.laojiao,left:true,move:.plane,frame:225,duration:228,x:52),
+                  Pocket.Actor(id:4,role:.xiaoman,paused:true,move:.pat,frame:17,duration:60,x:79),
+                  Pocket.Actor(id:254,role:.bunny,paused:true,x:99),
+                  Pocket.Actor(id:255,role:.seal,left:true,slow:true,move:.cheer,frame:130,duration:216,x:118)]
+        send(701,42,1,600)
     }
 }

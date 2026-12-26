@@ -16,7 +16,7 @@ clang++ -std=c++11 -Wall -Wextra -Werror -pedantic -O2 -I../ESP32/include \
     ../ESP32/src/{Link,Render}.cpp ../ESP32/Tests/Replay.cpp -o "$out/display"
 swiftc -swift-version 5 -O -j 6 -parse-as-library "${src[@]}" Pocket/{PocketWire,PocketScene}.swift \
     Tests/{Surface,PocketChecks,PocketFilm}.swift -o "$out/stage"
-shasum -a 256 "$app/MacOS/VisitLive" "${src[@]}" Pocket/*.swift ../ESP32/src/*.cpp ../ESP32/include/*.h >"$out/inputs.sha256"
+shasum -a 256 "$app/MacOS/VisitLive" "${src[@]}" Pocket/*.swift ../ESP32/src/*.{cpp,inc} ../ESP32/include/*.h >"$out/inputs.sha256"
 "$out/stage" "$app/Resources" "$out" --projection | tee "$out/projection.log"
 "$out/display" --native < "$out/matrix.txt" > "$out/matrix.bin"
 "$out/display" --native < "$out/outfits.txt" > "$out/outfits.bin"

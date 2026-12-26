@@ -17,7 +17,7 @@ from typing import NamedTuple
 
 USB = ("cu.usbserial", "cu.usbmodem", "cu.SLAB_USBtoUART", "cu.wchusbserial", "cu.wchusb")
 SCREEN = ("未找到 0x3F 屏幕", "小屏已连接", "屏幕没有响应，检查接线")
-VERSION = ARTWORK = 1
+VERSION, ARTWORK = 1, 2
 LENGTH = 360  # Six seconds at 60 Hz, sampled at 25 Hz.
 
 

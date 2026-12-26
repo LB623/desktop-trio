@@ -6,18 +6,29 @@ struct PocketScene {
     private let roster:[ActorPackage]
     private let ids:[String:UInt8]
     private var lastSolo:String?
+    private var lastFriend:String?
 
     init(_ cast:Cast) {
         roster=cast.actors
-        ids=Dictionary(uniqueKeysWithValues:cast.actors.prefix(255).enumerated().map {
+        // 254 and 255 are reserved for the two window companions.
+        ids=Dictionary(uniqueKeysWithValues:cast.actors.prefix(253).enumerated().map {
             ($0.element.actorID,UInt8($0.offset+1))
         })
     }
 
-    mutating func press(table:Theatre?,solos:[Stage]) {
+    mutating func press(table:Theatre?,solos:[Stage],friends:[FriendStage]=[]) {
         if let table {
             if table.clock.choosing { table.nextHelmet() }
             else if table.canReact { table.ask(.hatch) }
+            return
+        }
+        if solos.isEmpty {
+            let awake=friends.filter { $0.active && !$0.sleeping && !$0.playbackPaused && !$0.dragging }
+            guard !awake.isEmpty else { return }
+            let i=awake.firstIndex { $0.book.id==lastFriend } ?? -1
+            let next=awake[(i+1)%awake.count]
+            next.play(.trick)
+            lastFriend=next.book.id
             return
         }
         if let playing=solos.first(where:{ $0.actor.actorID==lastSolo && $0.toy.open &&
@@ -59,7 +70,7 @@ struct PocketScene {
             case .aliu: a.move = .gum
             case .laojiao: a.move = .plane
             case .xiaoman: a.move = .firefly
-            case .guest: a.move = .cheer
+            case .guest,.bunny,.seal: a.move = .cheer
             }
         }
     }
@@ -87,8 +98,9 @@ struct PocketScene {
             case .yawn: a.move = .yawn
             case .watch: a.move = .watch
             case .nap:
+                // The Mac indexes 61 postures by eyelid closure and head
+                // depth, both on the way down and back up. Never extrapolate.
                 a.move = .nap
-                a.frame=Int(state.dreamAge)%3600
                 a.duration=0
             case .wake: a.move = .wake
             case .pickup,.swing: a.move = .grab
@@ -98,7 +110,39 @@ struct PocketScene {
             case .thumb,.warm: a.move = .cheer
             }
         }
-        if s.playbackPaused { a.duration=0 }
+        a.paused=s.playbackPaused
+        a.slow=state.slow
+        return a
+    }
+
+    private func visitor(_ s:FriendStage)->Pocket.Actor? {
+        guard s.active else { return nil }
+        var a:Pocket.Actor
+        switch s.book.id {
+        case "bunny": a=Pocket.Actor(id:254,role:.bunny)
+        case "seal": a=Pocket.Actor(id:255,role:.seal)
+        default: return nil
+        }
+        a.left=s.facingLeft
+        a.frame=s.sample
+        a.duration=s.count
+        a.slow=s.slow
+        a.paused=s.playbackPaused
+        switch s.motion {
+        case .idle: a.move = .rest
+        case .look: a.move = .watch
+        case .tap: a.move = .pat
+        case .trick: a.move = .cheer
+        case .lift:
+            a.move = .lift
+            a.frame+=1
+            a.duration+=2
+        case .carry: a.move = .grab
+        case .land: a.move = .drop
+        case .doze: a.move = .yawn
+        case .sleep: a.move = .nap
+        case .wake: a.move = .wake
+        }
         return a
     }
 
@@ -110,8 +154,12 @@ struct PocketScene {
         a.x=x
         a.left=id=="laojiao"
         a.night=table.outfit(id).skinID=="night"
+        a.slow=table.slow
         a.frame=c.pose(for:id)
-        if c.beat == .errand {
+        if c.beat == .nap || c.beat == .rise {
+            a.move = .nap
+            a.frame=table.nod(for:id).depth
+        } else if c.beat == .errand {
             if id=="dali" {
                 let after=c.frame-c.returnAt
                 if c.frame<35 {
@@ -152,7 +200,9 @@ struct PocketScene {
             // actual freight trajectory so the wheels and hands never lag.
             let extent:CGFloat=scene == .cart ? 160:106
             let progress=max(0,min(1,(box.frame.midX-(scene == .cart ? 90:78))/extent))
-            s.x=34+Int((progress*(s.actors.count>3 ? 10:27)).rounded())
+            let n=s.actors.count
+            let travel=n==6 ? 3 : n==5 ? 6 : n>3 ? 10:27
+            s.x=(n>=5 ? 25:34)+Int((progress*CGFloat(travel)).rounded())
         }
     }
 
@@ -231,11 +281,12 @@ struct PocketScene {
         case .firefly: return
         }
         s.flightLeft=d<0
-        s.x=start+10*d+Int((Double(end-start-20*d)*t).rounded())
+        let grip=abs(start-end)<26 ? 7:10
+        s.x=start+grip*d+Int((Double(end-start-2*grip*d)*t).rounded())
         s.y=14-Int((10*sin(.pi*t)).rounded())
     }
 
-    // Retain the v1 star for older boards. A focused star in a solo scene
+    // A focused star in a solo scene
     // marks the lamp. Keep actor IDs stable even when the roster is reordered.
     private func lantern(_ visits:Visits?,_ solos:[Stage],_ s:inout Pocket.Show) {
         let child=s.actors.firstIndex { $0.role == .xiaoman }
@@ -278,39 +329,48 @@ struct PocketScene {
         s.focus=s.actors[focus].id
     }
 
-    // A crate and its carrier share the first 60 columns. Change the side
-    // of the handle within that space, never swap the other actors' seats.
+    // In a crowd the carrier gets a smaller parcel. Turning to the opposite
+    // handle never swaps two other actors' seats.
     private func soloCrate(_ stage:Stage,_ s:inout Pocket.Show) {
         let others=s.actors.count-1
-        guard others*22+60<=128,
-              let carrier=s.actors.firstIndex(where:{ $0.id==ids[stage.actor.actorID] }) else { return }
+        guard let carrier=s.actors.firstIndex(where:{ $0.id==ids[stage.actor.actorID] }) else { return }
         let left=s.actors[carrier].left
-        let mark=others==0 ? 64 : left ? 48:11
+        let compact=others>=4
+        let mark=compact ? (left ? 24:9) : others==0 ? 64 : left ? 48:11
+        let reach=compact ? 15:28
         let t=min(1,Double(stage.boxOpacity)/0.75)
         if t==1 {
             s.prop = .crate
-            s.x=mark+(left ? -28:28)
+            s.x=mark+(left ? -reach:reach)
             s.y=30-stage.state.liftPixels/7
             if stage.state.grabbed || stage.state.liftPixels>0 { s.owners=1<<carrier }
         }
         var place=0
         for i in s.actors.indices {
             let from=s.actors[i].x
-            let to=i==carrier ? mark : others==1 ? 92 : 70+place*44/(others-1)
+            let first=compact ? 43:70, last=compact ? 118:114
+            let to=i==carrier ? mark : others==1 ? 92 : first+place*(last-first)/(others-1)
             s.actors[i].x=from+Int((Double(to-from)*t*t*(3-2*t)).rounded())
             if i != carrier { place+=1 }
         }
     }
 
-    func snapshot(table:Theatre?,solos:[Stage],visits:Visits?=nil,stopped:Bool=false)->Pocket.Show {
+    func snapshot(table:Theatre?,solos:[Stage],visits:Visits?=nil,friends:[FriendStage]=[],
+                  stopped:Bool=false)->Pocket.Show {
         if stopped { return Pocket.Show(hidden:true) }
         var s=Pocket.Show()
         let cast=table==nil ? [] : Theatre.company
         let extra=solos.filter { !cast.contains($0.actor.characterID) }.prefix(Pocket.capacity-cast.count)
-        let n=cast.count+extra.count
+        let guests=friends.compactMap(visitor).prefix(Pocket.capacity-cast.count-extra.count)
+        let n=cast.count+extra.count+guests.count
         if n==0 { return Pocket.Show(hidden:true) }
         let gap=min(34,120/n)
-        func slot(_ i:Int)->Int { 64+(2*i-n+1)*gap/2 }
+        func slot(_ i:Int)->Int {
+            if n==6 { return [10,31,52,79,99,118][i] }
+            // Leave clear pixels past the last card in the foreman's hand.
+            let margin=n==5 && table != nil && i>=3 ? 3:0
+            return 64+(2*i-n+1)*gap/2+margin
+        }
         if let table {
             s.x=slot(cast.count/2)
             for (i,id) in cast.enumerated() {
@@ -322,9 +382,13 @@ struct PocketScene {
             a.x=slot(cast.count+i)
             s.actors.append(a)
         }
+        for (i,var a) in guests.enumerated() {
+            a.x=slot(cast.count+extra.count+i)
+            s.actors.append(a)
+        }
         if let table { scene(table,&s) }
         else {
-            s.slow=extra.allSatisfy { $0.state.slow }
+            s.slow=s.actors.allSatisfy(\.slow)
             if visits?.playing == .firefly || extra.contains(where:{$0.toy.hasLantern}) {
                 lantern(visits,solos,&s)
             } else if let visits { flight(visits,solos,&s) }

@@ -15,7 +15,7 @@ done
 clang++ -std=c++11 -Wall -Wextra -Werror -pedantic -O2 -I../ESP32/include \
     ../ESP32/src/{Link,Render}.cpp ../ESP32/Tests/Replay.cpp -o "$out/display"
 swiftc -swift-version 5 -O -j 5 -parse-as-library "${src[@]}" Pocket/{PocketWire,PocketScene}.swift Tests/{Surface,LanternChecks,LanternFilm}.swift -o "$out/film"
-shasum -a 256 "$app/MacOS/VisitLive" "${src[@]}" Pocket/{PocketWire,PocketScene}.swift Tests/{Surface,LanternChecks,LanternFilm}.swift ../ESP32/src/{Link,Render}.cpp ../ESP32/include/*.h ../ESP32/Tests/Replay.cpp >"$out/inputs.sha256"
+shasum -a 256 "$app/MacOS/VisitLive" "${src[@]}" Pocket/{PocketWire,PocketScene}.swift Tests/{Surface,LanternChecks,LanternFilm}.swift ../ESP32/src/{Link,Render}.cpp ../ESP32/src/Friends.inc ../ESP32/include/*.h ../ESP32/Tests/Replay.cpp >"$out/inputs.sha256"
 "$out/film" "$app/Resources" "$out" --check 2>&1 | tee "$out/checks.log"
 if [[ "${1:-}" == "--check" ]]; then exit 0; fi
 "$out/film" "$app/Resources" "$out" 2>"$out/film.log" |

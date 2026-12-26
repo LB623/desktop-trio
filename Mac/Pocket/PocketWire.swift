@@ -3,8 +3,8 @@ import Foundation
 // These numbers are the public USB format, independent of Swift enum order
 // elsewhere in the player. Keep them paired with ESP32/include/Pocket.h.
 enum Pocket {
-    static let version:UInt8=1, artwork:UInt8=1, capacity=6
-    enum Role:UInt8 { case guest=0,dali,aliu,laojiao,xiaoman }
+    static let version:UInt8=1, artwork:UInt8=2, capacity=6
+    enum Role:UInt8 { case guest=0,dali,aliu,laojiao,xiaoman,bunny,seal }
     enum Scene:UInt8 {
         case solo=0,open,deal,caught,work,peek,resume,close,fold,nap,rise
         case interlude,errand,reach,raise,ride,lower,release,hammer,fan
@@ -18,7 +18,7 @@ enum Pocket {
     enum Prop:UInt8 { case none=0,table,plans,crate,egg,star,bubble,plane }
     struct Actor {
         let id:UInt8,role:Role
-        var left=false,night=false,encore=false,airborne=false
+        var left=false,night=false,encore=false,airborne=false,paused=false,slow=false
         var move:Move = .rest
         var frame=0,duration=0,x=64,y=30
     }
@@ -73,7 +73,8 @@ enum Pocket {
         bytes.append(UInt8(actors.count))
         for a in actors {
             let look = (a.left ? 1 : 0) | (a.night ? 2 : 0) | (a.encore ? 4 : 0) | (a.airborne ? 8 : 0)
-            bytes += [a.id,a.role.rawValue,UInt8(look),a.move.rawValue]
+            let clock = (a.paused ? 16 : 0) | (a.slow ? 32 : 0)
+            bytes += [a.id,a.role.rawValue,UInt8(look | clock),a.move.rawValue]
             timing(a.frame,a.duration)
             point(a.x,a.y)
         }

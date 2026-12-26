@@ -38,6 +38,19 @@ for file in Characters/{aliu,laojiao}/Skins/night/{scene.json,anchors.json,hit.b
     Visits/{indigo,ember}/{send,catch,reply}/socket.json; do
     ready "$assets/$file" || { echo "缺少资源 $assets/$file" >&2; exit 1; }
 done
+if [[ ! -s "$assets/Friends/list.json" ]]; then
+    echo "缺少窗边朋友，请先运行 Mac/fetch-resources.sh" >&2
+    exit 1
+fi
+for friend in "$assets"/Friends/*/; do
+    for file in tracks.json index.json poses.bin; do
+        test -s "$friend$file" || { echo "缺少资源 $friend$file" >&2; exit 1; }
+    done
+    if [[ -s "${friend}pages.json" && "$(plutil -extract version raw -o - "${friend}pages.json")" == 4 && ! -s "${friend}neighbors.bin" ]]; then
+        echo "缺少角色色表 ${friend}neighbors.bin" >&2
+        exit 1
+    fi
+done
 for person in "$assets"/Characters/*; do
     header="$person/Skins/classic/pages.json"
     if [[ -s "$header" && "$(plutil -extract version raw -o - "$header")" == 4 && ! -s "$person/neighbors.bin" ]]; then
@@ -65,8 +78,8 @@ cat >"$contents/Info.plist" <<'PLIST'
     <key>CFBundleExecutable</key><string>VisitLive</string>
     <key>CFBundleIconFile</key><string>AppIcon.icns</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleVersion</key><string>27</string>
-    <key>CFBundleShortVersionString</key><string>1.27</string>
+    <key>CFBundleVersion</key><string>28</string>
+    <key>CFBundleShortVersionString</key><string>1.28</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
