@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Build only. Device access is confined to the separate flash tool.
 set -eu
-cd "$(dirname "$0")"
+# Keep the core and PlatformIO's physical project path under the same prefix.
+cd -P "$(dirname "$0")"
 export PLATFORMIO_CORE_DIR="$PWD/.pio-core"
 export PLATFORMIO_SETTING_ENABLE_TELEMETRY=no PLATFORMIO_DISABLE_UPGRADE_CHECK=true
 export PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1
