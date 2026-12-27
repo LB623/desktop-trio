@@ -49,7 +49,7 @@ info.update(CFBundleIdentifier=info['CFBundleIdentifier']+'.solo.'+role,
 (contents/'Info.plist').write_bytes(plistlib.dumps(info))
 binary = contents/'MacOS/Solo'
 binary.parent.mkdir()
-sources = [player/(unit+'.swift') for unit in ('Frames', 'Placement', 'Friends', 'FriendWindows')]
+sources = [player/(unit+'.swift') for unit in ('Frames', 'Placement', 'Friends', 'Keepsakes', 'FriendWindows')]
 subprocess.run(['xcrun', 'swiftc', '-parse-as-library', '-swift-version', '5', '-O',
                 '-target', 'arm64-apple-macos13.0', *sources, mac/'Solo/main.swift', '-o', binary], check=True)
 subprocess.run(['codesign', '--force', '--sign', '-', app], check=True)

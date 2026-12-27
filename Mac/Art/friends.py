@@ -68,6 +68,7 @@ if __name__ == '__main__':
     root.mkdir(parents=True, exist_ok=True)
     if len(sys.argv) == 1:
         dump(root/'list.json', list(friends))
+        importlib.import_module('keepsakes').render(root)
     else:
         for key in sys.argv[1:]:
             render(key)

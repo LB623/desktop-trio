@@ -19,6 +19,7 @@ enum FriendMove:String,CaseIterable {
 
 struct FriendBook {
     let id,name,species,trick:String
+    let gift:GiftProfile?
     let frames:Frames
     let clips:[FriendMove:[[Int]]]
     let lifts:[FriendMove:[[[Int]]]]
@@ -39,10 +40,11 @@ struct FriendBook {
     }
     static func load(_ root:URL) throws ->[FriendBook] {
         let dir=root.appendingPathComponent("Friends")
-        return try names(root).map { try FriendBook($0,folder:dir.appendingPathComponent($0)) }
+        let profiles=GiftProfile.load(dir)
+        return try names(root).map { try FriendBook($0,folder:dir.appendingPathComponent($0),profile:profiles[$0]) }
     }
 
-    private init(_ id:String,folder:URL) throws {
+    init(_ id:String,folder:URL,profile:GiftProfile?) throws {
         let file=folder.appendingPathComponent("tracks.json")
         let book=try JSONDecoder().decode(Tracks.self,from:Data(contentsOf:file))
         let atlas=try Frames(folder)
@@ -66,6 +68,7 @@ struct FriendBook {
         name=book.name
         species=book.species
         trick=book.trick
+        gift=profile.flatMap { $0.valid(for:poses) ? $0:nil }
         frames=atlas
         clips=poses
         lifts=paths
@@ -125,6 +128,20 @@ final class FriendStage:SKScene {
     private(set) var sleeping=false
     private(set) var playbackPaused=false
     private(set) var active=false
+    weak var exchangeOwner:Keepsakes?
+    var exchanging:Bool { exchangeOwner != nil }
+    var flight:GiftFlight?
+    var available:Bool { active && !pressed && !held && !sleeping && !playbackPaused && pending==nil }
+    var readyForGift:Bool { available && motion == .idle && !exchanging && book.gift != nil }
+    func exchange(_ owner:Keepsakes?) {
+        exchangeOwner=owner
+        flight=nil
+        resetClock()
+    }
+    func exchangeStep(_ move:FriendMove?=nil) {
+        if let move { begin(move) } else { step() }
+        draw()
+    }
     var slow=false
     var ambient=true
     var pointerEnabled=true
@@ -175,6 +192,7 @@ final class FriendStage:SKScene {
     }
     func leave() {
         active=false
+        exchangeOwner?.cancel()
         pressed=false
         held=false
         hover=false
@@ -190,6 +208,7 @@ final class FriendStage:SKScene {
         resetClock()
     }
     func pause(_ flag:Bool) {
+        if flag { exchangeOwner?.cancel() }
         playbackPaused=flag
         resetClock()
         view?.isPaused=playbackPaused || !active
@@ -224,7 +243,7 @@ final class FriendStage:SKScene {
         let front=left ? 40-p.x:p.x-40
         let near=(0...86).contains(front) && (-15...100).contains(p.y)
         defer { hover=near }
-        if active && !playbackPaused && !pressed && !sleeping && pointerEnabled && ambient &&
+        if active && !playbackPaused && !pressed && !sleeping && pointerEnabled && ambient && !exchanging &&
             motion == .idle && !hover && near {
             begin(.look)
             draw()
@@ -232,6 +251,7 @@ final class FriendStage:SKScene {
     }
     func press(_ p:CGPoint)->Bool {
         guard !pressed,hit(p) else { return false }
+        exchangeOwner?.cancel()
         pressed=true
         return true
     }
@@ -258,6 +278,7 @@ final class FriendStage:SKScene {
     }
     func play(_ move:FriendMove) {
         guard active,!playbackPaused,!held,!sleeping,move == .tap || move == .trick else { return }
+        exchangeOwner?.cancel()
         if motion == .idle {
             begin(move)
             draw()
@@ -265,6 +286,7 @@ final class FriendStage:SKScene {
     }
     func nap(_ sleep:Bool) {
         guard active,sleeping != sleep else { return }
+        exchangeOwner?.cancel()
         if playbackPaused { pause(false) }
         if pressed { release(cancel:true) }
         sleeping=sleep
@@ -312,14 +334,14 @@ final class FriendStage:SKScene {
             if motion == .idle { loops+=1 }
             if sleeping { begin(.doze) }
             else if let move=pending { pending=nil;begin(move) }
-            else if ambient && loops>=nextLook && !pressed {
+            else if ambient && !exchanging && loops>=nextLook && !pressed {
                 nextLook=loops+2+loops%3
                 begin(.look)
             } else { begin(.idle) }
         }
     }
     override func update(_ currentTime:TimeInterval) {
-        guard active,!playbackPaused else { return }
+        guard active,!playbackPaused,!exchanging else { return }
         defer { previous=currentTime }
         guard let previous else { return }
         fraction+=min(3,max(0,currentTime-previous)*60)*(slow ? 0.5:1)

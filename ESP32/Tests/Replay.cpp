@@ -12,7 +12,8 @@
 using namespace pocket;
 
 int main(int argc,char **argv) {
-    assert(argc==2);
+    const bool continuous=argc==3 && std::string(argv[2])=="--continuous";
+    assert(argc==2 || continuous);
     if (std::string(argv[1])=="--native") {
         Receiver board;
         board.start(701);
@@ -91,7 +92,7 @@ int main(int argc,char **argv) {
            <<","<<(received ? now-received:0)<<"\n";
         std::cout.write(reinterpret_cast<const char *>(bus.ram),BufferSize);
     }
-    assert(joined==1 && visible>0 && log && std::cout);
+    assert((continuous ? joined==0 && visible==screen : joined==1) && visible>0 && log && std::cout);
     std::cerr<<"PASS "<<screen<<" LCD refreshes, "<<visible<<" visible, "
              <<joined<<" timeout + new handshake, "<<bus.uploads<<" I2C writes\n";
 }

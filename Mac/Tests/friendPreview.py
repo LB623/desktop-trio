@@ -61,16 +61,16 @@ def type_at(d,xy,words,size,fill,mono=False,anchor='lm'):
 
 
 @lru_cache(maxsize=6)
-def board(take,phase,title,words,signal):
+def board(take,phase,title,words,signal,series='窗边朋友',count=9):
     im=Image.new('RGB',(1280,720),'#1c2037')
     close=take not in ('company','cart','pillow')
     im.paste(daylight(phase,close))
-    if take=='hello':logo(im,'底下那仨',640,15,3)
+    if take=='hello' and series=='窗边朋友':logo(im,'底下那仨',640,15,3)
     d=ImageDraw.Draw(im)
     d.rectangle((0,512,1279,515),'#444966')
     d.rectangle((49,546,58,555),amber)
-    type_at(d,(72,550),'窗边朋友',20,amber)
-    type_at(d,(169,551),f'/  {takes.index(take)+1:02}  ·  09',17,'#b9bfd7',True)
+    type_at(d,(72,550),series,20,amber)
+    type_at(d,(169,551),f'/  {takes.index(take)+1:02}  ·  {count:02}',17,'#b9bfd7',True)
     type_at(d,(46,609),title,41,paper)
     type_at(d,(48,667),words,24,'#d5daeb')
     type_at(d,(704,539),'ESP32',19,paper,True)

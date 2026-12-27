@@ -118,9 +118,10 @@ struct PocketScene {
     private func visitor(_ s:FriendStage)->Pocket.Actor? {
         guard s.active else { return nil }
         var a:Pocket.Actor
-        switch s.book.id {
-        case "bunny": a=Pocket.Actor(id:254,role:.bunny)
-        case "seal": a=Pocket.Actor(id:255,role:.seal)
+        let profile=s.book.gift
+        switch profile?.projection ?? s.book.id {
+        case "bunny": a=Pocket.Actor(id:profile?.wireID ?? 254,role:.bunny)
+        case "seal": a=Pocket.Actor(id:profile?.wireID ?? 255,role:.seal)
         default: return nil
         }
         a.left=s.facingLeft
@@ -395,6 +396,14 @@ struct PocketScene {
             if s.prop == .none,let carrier=extra.first(where:{ $0.actor.hasCrate && $0.boxOpacity>0 }) {
                 soloCrate(carrier,&s)
             }
+        }
+        // The original protocol has one prop slot. A table, a crate or a
+        // worker's flight keeps it. Older screens use a spark for a gift.
+        if s.prop == .none,let f=friends.compactMap(\.flight).first,
+           let a=s.actors.first(where:{ $0.id==f.from }),let b=s.actors.first(where:{ $0.id==f.to }) {
+            s.prop = .star
+            s.x=a.x+Int((Double(b.x-a.x)*f.progress).rounded())
+            s.y=9-Int((6*sin(.pi*f.progress)).rounded())
         }
         return s
     }

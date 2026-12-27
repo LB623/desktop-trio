@@ -2,9 +2,9 @@
 
 住在 Mac 桌面边上的像素小伙伴。你敲键盘，大力、阿溜和老焦掏出小键盘跟打。小满捧着一只萤火虫来串门。窗边还有垂耳兔奶糖和小海豹泡泡，一个能用耳朵接草莓，另一个会把气泡顶成星星。
 
-[下载 Mac 版](https://github.com/LB623/desktop-trio/releases/latest) · [看窗边朋友和小屏同步](https://github.com/LB623/desktop-trio/releases/latest/download/desktop-trio-preview.mp4) · [看工友小剧场](https://github.com/LB623/desktop-trio/releases/latest/download/desktop-trio-workers.mp4) · [接一块小屏](#接一块小屏) · [从源码构建](#从源码构建) · [授权范围](#授权范围)
+[下载 Mac 版](https://github.com/LB623/desktop-trio/releases/latest) · [看隔天回礼](https://github.com/LB623/desktop-trio/releases/download/v1.40/desktop-trio-gifts.mp4) · [看窗边朋友和小屏同步](https://github.com/LB623/desktop-trio/releases/download/v1.30/desktop-trio-preview.mp4) · [看 1.30 工友小剧场](https://github.com/LB623/desktop-trio/releases/download/v1.30/desktop-trio-workers.mp4) · [接一块小屏](#接一块小屏) · [从源码构建](#从源码构建) · [授权范围](#授权范围)
 
-[![大力、阿溜、老焦和小满与垂耳兔奶糖、小海豹泡泡站在窗台上](docs/cover.png)](https://github.com/LB623/desktop-trio/releases/latest/download/desktop-trio-preview.mp4)
+[![大力、阿溜、老焦和小满与垂耳兔奶糖、小海豹泡泡站在窗台上](docs/cover.png)](https://github.com/LB623/desktop-trio/releases/download/v1.30/desktop-trio-preview.mp4)
 
 ## 第一次见面
 
@@ -24,6 +24,14 @@
 - **再叫泡泡来。** 双击小海豹，看它用鼻尖顶出一颗星。它俩能各自打盹、暂停、放慢到半速。打开「鼠标穿透」后，仍能从菜单里点播动作，或选「找个空位」挪开它。
 - **想单独留一只**，选「只看奶糖」或「只看泡泡」。选「都来玩」能把两只都叫来。选「叫工友回来」恢复工友，选「送小动物回家」让它们休息。名单和位置会留到下次打开。
 
+### 隔天回礼
+
+在「窗边朋友」里选「都来玩」，等两只空闲，选「让两只坐到一起」。奶糖在左，泡泡在右。保持相同速度，等几秒，泡泡会送出星星。奶糖接稳后，隔天让它们再见面，泡泡会收到奶糖送出的草莓。可以先让一只回家再叫回来，或第二天重新打开应用。一直待在一起跨过午夜不会打断它们。
+
+等不及第二天，可以选「预演隔天回礼」。预演不修改记忆。试试在草莓飞到半路时拎走泡泡，真正的回礼会留到下一次两只都有空。每对伙伴只完成一次见面礼和一次回礼。记忆只在本机保存双方角色标识、日期和回礼状态。关闭「自动送见面礼和回礼」可停用自动互动，打开应用前启用系统的「减弱动态效果」，也只保留手动预演。
+
+小屏沿用原协议。空闲时用一颗星光表示正在飞行的礼物，牌桌、箱子和工友道具优先。桌面与小屏分别保留两只的动作。
+
 ### 工友小剧场
 
 - **连续打字十几秒**，看谁先接班。刚掏出键盘时点他一下，小心红键飞出来。
@@ -42,13 +50,13 @@
 
 **手边没板也能试。** 在仓库根目录运行 `python3.11 ESP32/tools/virtual.py`，先看自动演示，再按 `C` 停发，按 `3` 换成泡泡，等两秒后按 `C` 重连。按 `Q` 退出。需要 Xcode 命令行工具。[虚拟小屏操作说明](ESP32/固件说明.md#先玩虚拟小屏)
 
-**只留一个小满，她也会一直在。** 菜单显示「小屏同步中」时，应用每 40 毫秒把当前名单和动作发给 ESP32。小满换装、睡着、暂停、醒来，128×32 单色屏上的她也跟着变。她可以独自待着，也能和另外三位工友、奶糖和泡泡一起出现。小屏用专门绘制的点阵表现同一动作，保留各自的节奏。[看放大的模拟屏](https://github.com/LB623/desktop-trio/releases/latest/download/desktop-trio-lcd.mp4)
+**只留一个小满，她也会一直在。** 菜单显示「小屏同步中」时，应用每 40 毫秒把当前名单和动作发给 ESP32。小满换装、睡着、暂停、醒来，128×32 单色屏上的她也跟着变。她可以独自待着，也能和另外三位工友、奶糖和泡泡一起出现。小屏用专门绘制的点阵表现同一动作，保留各自的节奏。[看放大的模拟屏](https://github.com/LB623/desktop-trio/releases/download/v1.30/desktop-trio-lcd.mp4)
 
 「收工」会清屏。通信中断时，仍在供电的屏幕会短暂保留画面，连续 1.4 秒没收到新状态才清空。重新连上就跟随当前动作。本次运行中应用会重试同一个端口，若端口名变了，请从菜单重选。
 
 目前针对原版 ESP32 和 KEYES ST7567A 模块做了离线联调，实物待验。第一次在 Mac 上运行 `python3.11 ESP32/tools/probe.py --find`，再只接主板。它会列出插入后新增的 USB 串口候选，不打开串口，也无法判断板型。
 
-按[首次接板说明](ESP32/固件说明.md#第一次接)核对芯片和容量。断电并确认[屏幕型号和电平](ESP32/固件说明.md#接线前核对电平)后再接屏。从 1.28 起需要图形版本 2 的[固件源码包](https://github.com/LB623/desktop-trio/releases/latest/download/desktop-trio-esp32-keyes-source.zip)。刷好固件，在应用菜单「口袋工地 · ESP32」里手动选择端口。串口传输角色、道具、按键和同步数据，具体范围见[串口协议](ESP32/PROTOCOL.md)。
+按[首次接板说明](ESP32/固件说明.md#第一次接)核对芯片和容量。断电并确认[屏幕型号和电平](ESP32/固件说明.md#接线前核对电平)后再接屏。从 1.28 起需要图形版本 2 的[固件源码包](https://github.com/LB623/desktop-trio/releases/download/v1.30/desktop-trio-esp32-keyes-source.zip)。刷好固件，在应用菜单「口袋工地 · ESP32」里手动选择端口。串口传输角色、道具、按键和同步数据，具体范围见[串口协议](ESP32/PROTOCOL.md)。
 
 如果接了外部按键，刷好固件后重新上电，看到 `USB` 就按住 1.2 秒。还没连接 Mac 应用时，小屏会自己演一遍「小满的彩蛋」。接入时，Mac 的当前画面会接手。各人的夜班装在小屏上以帽灯标记。
 
@@ -81,6 +89,7 @@ bash Mac/Player/build.sh
 
 - [Mac/Player](Mac/Player) 包含 AppKit 窗口、SpriteKit 场景、角色状态和桌面信号。可从 [Stage.swift](Mac/Player/Stage.swift) 的单人动作和 [Visits.swift](Mac/Player/Visits.swift) 的多人串门读起。
 - [Mac/Art](Mac/Art) 提供基础角色、道具和互动动作的绘制脚本。试着单独重绘大力喝咖啡的两种结局。
+- [Keepsakes.swift](Mac/Player/Keepsakes.swift) 按角色标识配对，出手和接触点从 [keepsakes.py](Mac/Art/keepsakes.py) 生成。运行 `bash Mac/Tests/gifts.sh` 离屏复现送礼、中断与模拟次日重逢。测试只使用内存中的记录和模拟日期。
 - [Friends.swift](Mac/Player/Friends.swift) 管理小动物动作和中断。[FriendWindows.swift](Mac/Player/FriendWindows.swift) 管理窗口、菜单和位置。构建好应用后，运行 `bash Mac/Tests/friends.sh --check` 核对名单、点击、拖拽和小屏。激活绘图环境、安装 FFmpeg 后，去掉 `--check` 可生成 66 秒双画面对照片。
 - 在完整仓库内运行 `bash ESP32/Tests/soak.sh 60`，用私有虚拟串口跑一分钟，核对 Mac 连接、固件主循环和模拟显存。省略时长会跑 61 分钟。将上一条完整对照片测试打印的输出目录作为参数传给 `bash ESP32/Tests/friend-film.sh`，可复现放大的小屏片段。测试不打开实体串口。
 - [Mac/Pocket](Mac/Pocket) 和 [ESP32](ESP32) 分别负责动作投影和小屏绘制。在 Mac 上运行 `bash ESP32/Tests/check.sh` 可用模拟总线和虚拟串口测试。构建好 Mac 版后，激活绘图环境并安装 FFmpeg，运行 `bash Mac/Tests/pocket.sh` 可离屏对照两边的画面。这些测试不连接实体板。

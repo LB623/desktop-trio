@@ -5,7 +5,7 @@ app="${1:-底下那仨·奶糖.app}"
 out="$(python3 ../tools/offscreen_review.py work solo-film)"
 echo "$out"
 codesign --verify --deep --strict "$app"
-sources=(Player/{Frames,Friends,Placement}.swift Tests/{Surface,SoloFilm}.swift)
+sources=(Player/{Frames,Friends,Keepsakes,Placement}.swift Tests/{Surface,SoloFilm}.swift)
 shasum -a 256 "$app/Contents/MacOS/Solo" "${sources[@]}" >"$out/inputs.sha256"
 swiftc -O -parse-as-library -swift-version 5 "${sources[@]}" -o "$out/run"
 "$out/run" "$app/Contents/Resources" >"$out/timing.csv"

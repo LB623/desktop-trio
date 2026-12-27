@@ -83,6 +83,13 @@ private final class FriendPanel:NSPanel {
         panel?.contentView=nil
         panel=nil
     }
+    func sit(at spot:CGPoint,in area:CGRect) {
+        placement=Placement(saved:[(spot.x-area.minX)/max(1,area.width-80),
+                                   (spot.y-area.minY)/max(1,area.height-102)])
+        UserDefaults.standard.set(placement.saved,forKey:anchor)
+        panel?.setFrameOrigin(spot)
+        track()
+    }
     func reposition(avoiding taken:[CGRect]?=nil) {
         guard scene.active,let area else { return }
         finish(cancel:true)
@@ -172,13 +179,27 @@ private final class FriendPanel:NSPanel {
     private let individual:Bool
     private let prefs=UserDefaults.standard
     private var suspended=true
+    private var giftPanel:FriendPanel?
+    private var giftScene:GiftStage?
+    private var giftTimer:Timer?
+    private var previous=0.0,credit=0.0
+    private var nextVisit=0.0
+    private lazy var gifts=Keepsakes(data:prefs.data(forKey:"Friends.receipts")) { data in
+        UserDefaults.standard.set(data,forKey:"Friends.receipts")
+    }
+    private var automatic:Bool { !prefs.bool(forKey:"Friends.quiet") }
+    private var seats:[GiftSeat] {
+        visitors.compactMap { pet in
+            pet.occupied.map { GiftSeat(stage:pet.scene,origin:$0.origin) }
+        }
+    }
     var only:Bool { roster.only }
     var active:[FriendStage] { visitors.map(\.scene).filter(\.active) }
     var occupied:[CGRect] { visitors.compactMap(\.occupied) }
     var neighbors:()->[CGRect] = { [] }
     var workersChanged:()->Void = {}
     private enum Action {
-        case join,only,trick,nap,slow,pause,through,place,all,workers,dismiss
+        case join,only,trick,nap,slow,pause,through,place,all,workers,dismiss,sit,preview,automatic
     }
 
     init(_ root:URL,solo:FriendBook?=nil) {
@@ -215,6 +236,93 @@ private final class FriendPanel:NSPanel {
                 pet.enter(avoiding:neighbors()+occupied)
             }
         }
+        if !individual {
+            gifts.present(seats,day:Keepsakes.day())
+            refreshGifts()
+        }
+    }
+    private func refreshGifts() {
+        giftTimer?.invalidate()
+        giftTimer=nil
+        let now=ProcessInfo.processInfo.systemUptime
+        if !gifts.playing {
+            hideGift()
+            guard automatic,active.filter({ $0.book.gift != nil }).count>=2,
+                  !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+            nextVisit=now+6
+        }
+        previous=now
+        credit=0
+        let timer=Timer(timeInterval:gifts.playing ? 1.0/60:1,target:self,selector:#selector(exchange),
+                        userInfo:nil,repeats:true)
+        timer.tolerance=gifts.playing ? 0:0.2
+        RunLoop.main.add(timer,forMode:.common)
+        giftTimer=timer
+    }
+    private func hideGift() {
+        giftPanel?.orderOut(nil)
+        giftPanel?.contentView=nil
+        giftPanel=nil
+        giftScene=nil
+    }
+    @objc private func exchange() {
+        let now=ProcessInfo.processInfo.systemUptime
+        if !gifts.playing {
+            if (giftTimer?.timeInterval ?? 1)<1 { refreshGifts();return }
+            guard now>=nextVisit else { return }
+            if gifts.start(seats,day:Keepsakes.day()) { refreshGifts() }
+            return
+        }
+        credit+=min(3,max(0,now-previous)*60)*(gifts.slow ? 0.5:1)
+        previous=now
+        while credit>=1 && gifts.playing {
+            credit-=1
+            gifts.advance(seats,day:Keepsakes.day())
+        }
+        guard gifts.playing else { refreshGifts();return }
+        guard let flight=gifts.flight else { return }
+        if giftPanel==nil {
+            guard let image=NSImage(contentsOf:root.appendingPathComponent("Friends/"+flight.gift+".png"))
+            else { gifts.cancel();refreshGifts();return }
+            let scene=GiftStage(image:image)
+            let view=SKView(frame:CGRect(x:0,y:0,width:16,height:16))
+            view.allowsTransparency=true
+            view.presentScene(scene)
+            let p=FriendPanel(contentRect:view.bounds,styleMask:[.borderless,.nonactivatingPanel],
+                              backing:.buffered,defer:false)
+            p.backgroundColor = .clear
+            p.isOpaque=false
+            p.hasShadow=false
+            p.hidesOnDeactivate=false
+            p.ignoresMouseEvents=true
+            p.level = .floating
+            p.collectionBehavior=[.canJoinAllSpaces,.stationary,.ignoresCycle,.fullScreenNone]
+            p.contentView=view
+            giftScene=scene
+            giftPanel=p
+        }
+        if let p=giftPanel,let scene=giftScene {
+            p.setFrameOrigin(scene.place(flight))
+            if !p.isVisible { p.orderFrontRegardless() }
+        }
+    }
+    private func arrangement()->(FriendView,FriendView,CGPoint,CGRect)? {
+        guard let screen=NSScreen.screens.first else { return nil }
+        let area=Placement.playArea(screen.visibleFrame)
+        let ready=visitors.filter { $0.scene.readyForGift }
+        guard let left=ready.first(where:{ l in
+            !l.scene.facingLeft && ready.contains { $0.scene.facingLeft && $0.scene.slow==l.scene.slow }
+        }),let right=ready.first(where:{ $0.scene.facingLeft && $0.scene.slow==left.scene.slow }) else { return nil }
+        let busy=neighbors()+visitors.filter { $0 !== left && $0 !== right }.compactMap(\.occupied)
+        let xs=stride(from:area.minX+4,through:area.maxX-228,by:24).sorted { abs($0+112-area.midX)<abs($1+112-area.midX) }
+        for y in stride(from:area.minY+2,through:area.maxY-102,by:106) {
+            for x in xs {
+                let space=CGRect(x:x,y:y,width:224,height:102)
+                if busy.contains(where:{ $0.intersects(space) }) { continue }
+                return (left,right,space.origin,area)
+            }
+        }
+        return nil
     }
     func suspend(_ stop:Bool) { suspended=stop;apply() }
     func makeRoom() {
@@ -279,6 +387,18 @@ private final class FriendPanel:NSPanel {
         }
         if individual { return }
         menu.addItem(.separator())
+        if visitors.filter({ $0.scene.book.gift != nil }).count>=2 {
+            add(menu,"自动送见面礼和回礼",.automatic,nil,automatic)
+            if active.count>=2 {
+                let reason=Keepsakes.reason(seats,arrange:true) ?? (arrangement()==nil ? "窗边空间不足":nil)
+                add(menu,"让两只坐到一起"+(reason.map { " · "+$0 } ?? ""),.sit)
+                menu.items.last?.isEnabled = reason==nil
+                let wait=Keepsakes.reason(seats)
+                add(menu,"预演隔天回礼"+(wait.map { " · "+$0 } ?? "（不记账）"),.preview)
+                menu.items.last?.isEnabled = wait==nil && !gifts.playing
+            }
+            menu.addItem(.separator())
+        }
         add(menu,"都来玩",.all)
         add(menu,only ? "叫工友回来":"只看小动物",.workers)
         if !roster.selected.isEmpty { add(menu,"送小动物回家",.dismiss) }
@@ -287,6 +407,17 @@ private final class FriendPanel:NSPanel {
         guard !suspended,let (action,pet)=button.representedObject as? (Action,FriendView?) else { return }
         let old=roster
         switch action {
+        case .automatic:
+            prefs.set(automatic,forKey:"Friends.quiet")
+            if !automatic { gifts.cancel() }
+            refreshGifts()
+        case .sit:
+            if let (left,right,spot,area)=arrangement() {
+                left.sit(at:spot,in:area)
+                right.sit(at:CGPoint(x:spot.x+144,y:spot.y),in:area)
+            }
+        case .preview:
+            if gifts.start(seats,day:Keepsakes.day(),preview:true) { refreshGifts() }
         case .all: roster.showAll()
         case .workers: roster.toggleWorkers()
         case .dismiss: roster.dismiss()
