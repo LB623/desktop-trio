@@ -176,18 +176,286 @@ final class Frames {
     }()
     private let bankKey=NSObject()
 
-    // Only immutable bank bytes and the locked page cache are read by
-    // painters. Each pending layer is identified independently. Interrupted
-    // gestures still request the exact tile for the current beat.
+    // A loop may outlive both the two-pose texture cache and the prepared
+    // layers. The token distinguishes costumes and rebuilt banks without
+    // keeping the bank or any of its textures alive.
+    struct CycleKey:Hashable {
+        let bank:NSObject,id:Int
+    }
+    struct Packet {
+        let bytes:Data
+        let length:Int
+    }
+    final class CyclePool {
+        static let capacity=512*1024
+        private struct Entry {
+            let page,start,count,length:Int
+        }
+        private final class Page {
+            let bytes:NSPurgeableData
+            var used=0,keys=[CycleKey]()
+            init?() {
+                guard let storage=NSPurgeableData(length:CyclePool.capacity) else { return nil }
+                bytes=storage
+            }
+        }
+        // 4.5 MiB of discardable bytes plus one shared 512 KiB predecessor budget.
+        private var pages=[Page?](repeating:nil,count:9)
+        private var cursor=0
+        private var entries=[CycleKey:Entry]()
+        private let gate=NSLock()
+        // An old preparation may finish after the theatre has closed.
+        private var generation:UInt64=0
+        var epoch:UInt64 {
+            gate.lock();defer { gate.unlock() }
+            return generation
+        }
+        private var bases=[(key:CycleKey,part:Int,rgba:Data)]()
+        func previous(_ key:CycleKey)->Data? {
+            gate.lock();defer { gate.unlock() }
+            return bases.last(where:{ $0.key==key })?.rgba
+        }
+        func keep(_ key:CycleKey,_ part:Int,_ rgba:Data,_ epoch:UInt64,restored:Bool=false) {
+            guard rgba.count<=Self.capacity else { return }
+            gate.lock();defer { gate.unlock() }
+            guard epoch==generation else { return }
+#if TRIO_CYCLE_TEST
+            if restored { hits+=1 }
+#endif
+            if let i=bases.lastIndex(where:{ $0.key.bank === key.bank && $0.part==part }) {
+                bases.remove(at:i)
+            }
+            var count=bases.reduce(rgba.count) { $0+$1.rgba.count }
+            while count>Self.capacity { count-=bases.removeFirst().rgba.count }
+            bases.append((key,part,rgba))
+        }
+        func reset() {
+            gate.lock();defer { gate.unlock() }
+            generation &+= 1
+            pages=[Page?](repeating:nil,count:pages.count)
+            entries.removeAll()
+            bases.removeAll()
+            cursor=0
+        }
+        private func drop(_ i:Int) {
+            guard let page=pages[i] else { return }
+            for key in page.keys { entries.removeValue(forKey:key) }
+            pages[i]=nil
+        }
+        func find(_ key:CycleKey)->Packet? {
+            gate.lock();defer { gate.unlock() }
+            guard let e=entries[key],let page=pages[e.page] else { return nil }
+            guard page.bytes.beginContentAccess() else { drop(e.page);return nil }
+            defer { page.bytes.endContentAccess() }
+            // Copy only the compressed packet. A painter never holds the
+            // lock while decoding or a pointer into a page after release.
+            return Packet(bytes:Data(bytes:page.bytes.bytes.advanced(by:e.start),count:e.count),length:e.length)
+        }
+        func save(_ key:CycleKey,_ source:UnsafeRawPointer,_ count:Int,_ length:Int,_ epoch:UInt64) {
+            guard count>0,count<=Self.capacity else { return }
+            gate.lock();defer { gate.unlock() }
+            guard epoch==generation,entries[key]==nil else { return }
+            if let page=pages[cursor],page.used+count>Self.capacity || page.keys.count>=384 {
+                cursor=(cursor+1)%pages.count
+                drop(cursor)
+            }
+            if let page=pages[cursor],!page.bytes.beginContentAccess() { drop(cursor) }
+            // A new NSPurgeableData starts with its content acquired.
+            if pages[cursor]==nil { pages[cursor]=Page() }
+            guard let page=pages[cursor] else { return }
+            defer { page.bytes.endContentAccess() }
+            page.bytes.mutableBytes.advanced(by:page.used).copyMemory(from:source,byteCount:count)
+            entries[key]=Entry(page:cursor,start:page.used,count:count,length:length)
+            page.keys.append(key)
+            page.used+=count
+#if TRIO_CYCLE_TEST
+            writes+=1
+#endif
+        }
+#if TRIO_CYCLE_TEST
+        private var hits=0,writes=0
+        var status:CycleStatus {
+            gate.lock();defer { gate.unlock() }
+            return (pages.compactMap({ $0 }).count,pages.reduce(0) { $0+($1?.used ?? 0) },
+                    bases.reduce(0) { $0+$1.rgba.count },hits,writes)
+        }
+        func purge()->Int {
+            gate.lock();defer { gate.unlock() }
+            bases.removeAll()
+            var count=0
+            for case let page? in pages where page.bytes.beginContentAccess() {
+                page.bytes.discardContentIfPossible()
+                precondition(page.bytes.beginContentAccess(),"discarded a pinned page")
+                page.bytes.endContentAccess()
+                page.bytes.endContentAccess()
+                page.bytes.discardContentIfPossible()
+                count+=1
+            }
+            return count
+        }
+#endif
+    }
+    private static let cycles=CyclePool()
+#if TRIO_CYCLE_TEST
+    typealias CycleStatus=(pages:Int,bytes:Int,refs:Int,hits:Int,writes:Int)
+    @discardableResult static func purgeCycles()->Int { cycles.purge() }
+    static var cycleStatus:CycleStatus { cycles.status }
+#endif
+
+    // For each requested pose we record a single immutable predecessor.
+    // Missing frames, pauses and speculative work may skip past it.
+    typealias LoopItem=(name:String,id:Int,x:Int,y:Int)
+    private struct Step {
+        let part,id,dx,dy:Int
+    }
+    private final class Repeats {
+        let path:[Int:Step]
+        private let gate=NSLock()
+        private var oversized=Set<Int>()
+        init(_ loop:[LoopItem]) {
+            var plan=[Int:Step]()
+            let groups=Dictionary(grouping:loop,by:{ $0.name })
+            // A cel may be shared between tracks, e.g. bonus and normal
+            // cards. Pick its predecessor in the same order at each launch.
+            for (part,name) in groups.keys.sorted().enumerated() {
+                guard let items=groups[name],var last=items.last else { continue }
+                for next in items {
+                    if next.id != last.id {
+                        plan[next.id]=Step(part:part,id:last.id,dx:next.x-last.x,dy:next.y-last.y)
+                    }
+                    last=next
+                }
+            }
+            path=plan
+        }
+        func admit(_ id:Int)->Bool {
+            gate.lock();defer { gate.unlock() }
+            return !oversized.contains(id)
+        }
+        func skip(_ id:Int) {
+            gate.lock();oversized.insert(id);gate.unlock()
+        }
+    }
+    private let repeats:Repeats?
+
+    static func clearCycle() { cycles.reset() }
+
+    private typealias Pixel=SIMD4<UInt8>
+
+    // Align by the complete, uncropped track coordinates. Transparent pixels
+    // are included, with the original bytes preserved behind zero alpha.
+    private func aligned(_ b:Block,_ step:Step,_ prior:Data)->Data {
+        let a=index[step.id],dx=step.dx,dy=step.dy
+        if dx==0 && dy==0 && a.width==b.width && a.height==b.height { return prior }
+        let left=max(0,-dx),top=max(0,-dy)
+        let right=min(b.width,a.width-dx),bottom=min(b.height,a.height-dy)
+        var result=Data(count:b.width*b.height*4)
+        guard right>left,bottom>top else { return result }
+        result.withUnsafeMutableBytes { dst in
+            prior.withUnsafeBytes { src in
+                for y in top..<bottom {
+                    let start=(y+dy)*a.width+left+dx
+                    let dest=y*b.width+left
+                    (dst.baseAddress!+dest*4).copyMemory(from:src.baseAddress!+start*4,byteCount:(right-left)*4)
+                }
+            }
+        }
+        return result
+    }
+
+    // One bit per changed pixel, followed in scan order by four wrapping
+    // channel differences. Padding to 32 bits aligns the SIMD4 payload.
+    private static func save(_ key:CycleKey,_ bytes:Data,_ prior:Data,_ epoch:UInt64)->Bool {
+        let n=bytes.count/4,offset=(n+31)/32
+        var record=Data(count:(offset+n)*4)
+        let length=record.withUnsafeMutableBytes { data in
+            let mask=UnsafeMutableRawBufferPointer(rebasing:data[0..<(offset*4)]).bindMemory(to:UInt32.self)
+            let diff=UnsafeMutableRawBufferPointer(rebasing:data[(offset*4)..<data.count]).bindMemory(to:Pixel.self)
+            return bytes.withUnsafeBytes { dst in
+                prior.withUnsafeBytes { src in
+                    let a=src.bindMemory(to:Pixel.self),b=dst.bindMemory(to:Pixel.self)
+                    var j=0
+                    for i in 0..<n where a[i] != b[i] {
+                        mask[i>>5] |= 1 &<< i
+                        diff[j]=b[i] &- a[i]
+                        j+=1
+                    }
+                    return (offset+j)*4
+                }
+            }
+        }
+        let cap=min(48*1024,bytes.count/2)
+        let packet=UnsafeMutablePointer<UInt8>.allocate(capacity:cap)
+        defer { packet.deallocate() }
+        let count=record.withUnsafeBytes { data in
+            compression_encode_buffer(packet,cap,data.bindMemory(to:UInt8.self).baseAddress!,length,nil,COMPRESSION_LZFSE)
+        }
+        guard count>0 else { return false }
+        cycles.save(key,packet,count,length,epoch)
+        return true
+    }
+
+    private static func apply(_ packet:Packet,to rgba:inout Data)->Bool {
+        let n=rgba.count/4,offset=(n+31)/32
+        guard packet.length>=4*offset,packet.length<=4*(offset+n),packet.length%4==0 else { return false }
+        var record=Data(count:packet.length)
+        return record.withUnsafeMutableBytes { data in
+            let bytes=packet.bytes.withUnsafeBytes { src in
+                compression_decode_buffer(data.bindMemory(to:UInt8.self).baseAddress!,data.count,
+                                          src.bindMemory(to:UInt8.self).baseAddress!,src.count,nil,COMPRESSION_LZFSE)
+            }
+            guard bytes==packet.length else { return false }
+            let mask=UnsafeMutableRawBufferPointer(rebasing:data[0..<(offset*4)]).bindMemory(to:UInt32.self)
+            let diff=UnsafeMutableRawBufferPointer(rebasing:data[(offset*4)..<bytes]).bindMemory(to:Pixel.self)
+            return rgba.withUnsafeMutableBytes { dst in
+                let pixels=dst.bindMemory(to:Pixel.self)
+                var j=0
+                for row in 0..<offset {
+                    var word=mask[row]
+                    while word != 0 {
+                        let i=row*32+word.trailingZeroBitCount
+                        guard i<n,j<diff.count else { return false }
+                        pixels[i] &+= diff[j]
+                        word &= word-1
+                        j+=1
+                    }
+                }
+                return j==diff.count
+            }
+        }
+    }
+
+    private func reusable(_ id:Int,epoch:UInt64?=nil)->Data? {
+        guard let repeats,let step=repeats.path[id] else { return pixels(id) }
+        let b=index[id],size=b.width*b.height*4
+        guard size>=4096,size<=160*1024 else { return pixels(id) }
+        let current=epoch ?? Self.cycles.epoch
+        let key=CycleKey(bank:bankKey,id:id)
+        let previous=Self.cycles.previous(CycleKey(bank:bankKey,id:step.id))
+        if let previous,let packet=Self.cycles.find(key) {
+            var output=aligned(b,step,previous)
+            if Self.apply(packet,to:&output) {
+                Self.cycles.keep(key,step.part,output,current,restored:true)
+                return output
+            }
+        }
+        guard let rgba=pixels(id) else { return nil }
+        if let previous,repeats.admit(id),!Self.save(key,rgba,aligned(b,step,previous),current) { repeats.skip(id) }
+        Self.cycles.keep(key,step.part,rgba,current)
+        return rgba
+    }
+
+    // Painters share only immutable bank bytes and locked caches. Each
+    // pending layer still requests the exact tile for its own beat.
     private final class Layer {
         let id:Int
         private let mutex=NSLock()
         private var pixels:Data?
         init(_ id:Int) { self.id=id }
-        func resolve(_ bank:Frames)->Data? {
+        func resolve(_ bank:Frames,epoch:UInt64?=nil)->Data? {
             mutex.lock()
             defer { mutex.unlock() }
-            if pixels==nil { pixels=bank.pixels(id) }
+            if pixels==nil { pixels=bank.reusable(id,epoch:epoch) }
             return pixels
         }
     }
@@ -249,15 +517,16 @@ final class Frames {
         if layers.elementsEqual(previous?.layers ?? [],by:{ $0 === $1 }) { return }
         let job=Preparation(layers)
         Self.replacePreparation(bankKey,with:job,cost:cost)
+        let epoch=repeats != nil ? Self.cycles.epoch:nil
         Self.painters.addOperation { [weak self, weak job] in
             guard let self,let job else { return }
-            for layer in job.layers { _=layer.resolve(self) }
+            for layer in job.layers { _=layer.resolve(self,epoch:epoch) }
         }
     }
     private func preparedPixels(_ id:Int)->Data? {
         if drawings,let job=Self.preparation(for:bankKey),
            let layer=job.layers.first(where:{ $0.id==id }) { return layer.resolve(self) }
-        return pixels(id)
+        return reusable(id)
     }
 
     private func textures()->Tiles {
@@ -566,7 +835,7 @@ final class Frames {
         }
     }
 
-    init(_ folder: URL, count: Int? = nil) throws {
+    init(_ folder: URL, count: Int? = nil, loop:[LoopItem]?=nil) throws {
         layered=count==nil
         let decoder=JSONDecoder()
         let header=folder.appendingPathComponent("pages.json")
@@ -575,6 +844,7 @@ final class Frames {
         let blocks=try Directory(folder,metadata:metadata,version:sheet?.version,pages:sheet?.pages.count ?? 0)
         segmented=sheet?.version==8
         drawings=segmented || sheet?.version==7
+        repeats=drawings ? loop.map(Repeats.init):nil
         if drawings && Self.replay==nil { throw CocoaError(.fileReadUnknown) }
         shortCodes=sheet?.version==6
         if shortCodes && (folder.lastPathComponent != "Pickup" || sheet?.lane==nil) {

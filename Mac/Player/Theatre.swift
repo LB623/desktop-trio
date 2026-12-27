@@ -25,8 +25,11 @@ private struct Tracks {
     let clips:[String:[[Piece]]]
     init(_ dir:URL, _ key:String, _ copies:ToyTrackCache, role who:String, linked:Bool=false, hatch:Bool=false) throws {
         let path=dir.appendingPathComponent(key)
-        bank=try Frames(path)
         clips=try ToyTrackCache.read(path,&copies.ordinary)
+        let loop=linked || hatch ? nil:clips["deal"]?.flatMap { frame in
+            frame.map { (name:$0.name,id:$0.id,x:$0.x,y:$0.y) }
+        }
+        bank=try Frames(path,loop:loop)
         var lengths=["open":32,"deal":180,"caught":156,"work":120,"peek":44,"resume":48,"close":32]
         if who=="aliu" { lengths.merge(["yawn":121,"tea":45,"wait":72,"ride":169]) { _,n in n } }
         if ["dali","laojiao"].contains(who) { lengths["brace"]=169 }
@@ -526,6 +529,7 @@ final class Theatre: SKScene {
             // the shared panel for independent ones.
             for id in Self.company { play(id,"open",0,prepare:true) }
             for id in Self.company { play(id,"open",0) }
+            Frames.clearCycle()
             return
         default:
             if clock.job == .errand && [.fold,.close].contains(clock.beat) {
@@ -629,6 +633,7 @@ final class Theatre: SKScene {
         point=CGPoint(x:-500,y:-500)
         resetTime()
         drawPose()
+        if !detached { Frames.clearCycle() }
     }
 
     func preview(_ job:RehearsalClock.Job,pace:Double=1) {
