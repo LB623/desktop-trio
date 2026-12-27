@@ -54,4 +54,6 @@ fi
 mkdir -p .build
 xcrun swiftc -O -parse-as-library Tests/ShadowCalibration.swift -o .build/shadow-calibration
 .build/shadow-calibration Resources/Friends/shadow.bits
+xcrun swiftc -O -parse-as-library Tests/Surface.swift Tests/ActorCalibration.swift -o .build/actor-calibration
+.build/actor-calibration Resources/SceneSampling.bin
 echo "Mac/Resources 已就绪"

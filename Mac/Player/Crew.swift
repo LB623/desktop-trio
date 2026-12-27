@@ -139,7 +139,7 @@ final class Locator:SKNode {
         let image=CGImage(width:13,height:15,bitsPerComponent:8,bitsPerPixel:32,bytesPerRow:52,
                           space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGBitmapInfo(rawValue:CGImageAlphaInfo.last.rawValue),
                           provider:CGDataProvider(data:data as CFData)!,decode:nil,shouldInterpolate:false,intent:.defaultIntent)!
-        let texture=SKTexture(cgImage:image)
+        let texture=FrameSource.texture(cgImage:image)
         texture.filteringMode = .nearest
         return texture
     }()

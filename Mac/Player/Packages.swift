@@ -9,7 +9,7 @@ private func texture(_ url: URL, size: CGSize? = nil) throws -> SKTexture {
           let image=CGImageSourceCreateImageAtIndex(source,0,nil),
           size == nil || size == CGSize(width:image.width,height:image.height)
     else { throw CocoaError(.fileReadCorruptFile,userInfo:[NSURLErrorKey:url]) }
-    let t=SKTexture(cgImage:image)
+    let t=FrameSource.texture(cgImage:image)
     t.filteringMode = .nearest
     return t
 }

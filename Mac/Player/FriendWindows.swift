@@ -2,6 +2,21 @@ import AppKit
 import UniformTypeIdentifiers
 import SpriteKit
 
+@MainActor extension NSView {
+    func beginFrames(_ action:Selector,fps:Int)->()->Void {
+        if #available(macOS 14.0,*) {
+            let link=displayLink(target:self,selector:action)
+            let rate=Float(fps)
+            link.preferredFrameRateRange=CAFrameRateRange(minimum:rate,maximum:rate,preferred:rate)
+            link.add(to:.main,forMode:.common)
+            return { link.invalidate() }
+        }
+        let tick=Timer(timeInterval:1.0/Double(fps),target:self,selector:action,userInfo:nil,repeats:true)
+        RunLoop.main.add(tick,forMode:.common)
+        return { tick.invalidate() }
+    }
+}
+
 private final class FriendPanel:NSPanel {
     override var canBecomeKey:Bool { false }
     override var canBecomeMain:Bool { false }
@@ -140,17 +155,7 @@ private final class FriendPanel:NSPanel {
             stopTicks?()
             stopTicks=nil
         } else if stopTicks==nil {
-            if #available(macOS 14.0,*) {
-                let link=displayLink(target:self,selector:#selector(advance(_:)))
-                link.preferredFrameRateRange=CAFrameRateRange(minimum:60,maximum:60,preferred:60)
-                link.add(to:.main,forMode:.common)
-                stopTicks={ link.invalidate() }
-            } else {
-                let tick=Timer(timeInterval:1.0/60,target:self,selector:#selector(advance(_:)),
-                               userInfo:nil,repeats:true)
-                RunLoop.main.add(tick,forMode:.common)
-                stopTicks={ tick.invalidate() }
-            }
+            stopTicks=beginFrames(#selector(advance(_:)),fps:60)
         }
     }
     func leave() {

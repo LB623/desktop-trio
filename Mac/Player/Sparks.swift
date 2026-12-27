@@ -18,7 +18,7 @@ final class Sparks:SKNode {
     private static func texture(_ rows:[String],_ mid:[UInt8],_ light:[UInt8])->SKTexture {
         let colours:[[UInt8]]=[[0,0,0,0],[53,34,61,255],mid+[255],light+[255]]
         let data=Data(rows.joined().flatMap { colours[$0.wholeNumberValue ?? 0] })
-        let t=SKTexture(data:data,size:CGSize(width:rows[0].count,height:rows.count))
+        let t=FrameSource.texture(data:data,size:CGSize(width:rows[0].count,height:rows.count))
         t.filteringMode = .nearest
         return t
     }

@@ -75,6 +75,7 @@ final class Theatre: SKScene {
     private(set) var hatchParent=company[0]
     private var nextParent=0
     private var choiceAt:Int?
+    var choosingGlow:Bool { clock.beat == .hatch && choiceAt != nil && clock.frame<177 }
     private var returnHop:Int?
     private var echoOwner="dali"
     private(set) var automaticNap=false
@@ -139,7 +140,7 @@ final class Theatre: SKScene {
         skins=castList
         art=books
         clock=RehearsalClock(heights:heights,caught:caught,delay:delay)
-        crate=SKTexture(image:image)
+        crate=FrameSource.texture(image:image)
         crate.filteringMode = .nearest
         shade=cast.props.shade
         iris=cast.props.eye
@@ -198,13 +199,17 @@ final class Theatre: SKScene {
         node.colorBlendFactor=0.28*max(0,1-Double(age)/8)
     }
 
-    private func play(_ who:String,_ animation:String,_ i:Int,tableOnly:Bool=false,fade:CGFloat=1) {
+    private func play(_ who:String,_ animation:String,_ i:Int,tableOnly:Bool=false,fade:CGFloat=1,prepare:Bool=false) {
         let id=who=="props" ? who : outfit(who).art
         let linked=RehearsalClock.durations[animation] != nil || animation=="park"
         let hatch=animation=="hatch"
         let book=art[hatch ? id+"-hatch" : linked ? id+"-linked" : id]!
         let clip=book.clips[hatch ? hatchParent : animation]!
         let items=clip[i]
+        if prepare {
+            book.bank.prepare(items.map(\.id).filter { book.opening[$0]==nil })
+            return
+        }
         if animation != "park" { trace[who]=(hatch ? "hatch-"+hatchParent : animation)+":\(i)" }
         for p in items {
             let table=p.name=="prop_legs" || p.name=="prop_board"
@@ -227,7 +232,7 @@ final class Theatre: SKScene {
             }
             if person == nil && !p.name.lowercased().contains("shadow") { signals.append(p.name) }
         }
-        if i+1<clip.count && !tableOnly { book.bank.prepare(clip[i+1].map(\.id)) }
+        if i+1<clip.count && !tableOnly && clock.beat != .free { book.bank.prepare(clip[i+1].map(\.id)) }
     }
 
     // Use the same single-person poses, contact maps and animated pupils in
@@ -269,6 +274,20 @@ final class Theatre: SKScene {
     }
 
     private func independent(_ f:Int) {
+        let companions=[("aliu","yawn",clock.yawn),("laojiao","watch",clock.watch)]
+        func idle(_ who:String,_ tick:Int)->(Motion,Int) {
+            let t=tick+(who=="laojiao" ? 57 : 0)
+            let blink=t%177
+            return blink<11 ? (.blink,blink):(.home,12+Int(10*sin(Double(t)*0.047)))
+        }
+        if f==0 {
+            // Let the seated actors resolve in parallel with the first turn.
+            for (who,_,cue) in companions where cue.frame==nil {
+                let (motion,step)=idle(who,cue.clock)
+                let atlas=outfit(who).atlas
+                atlas.frames.prepareFrame(atlas.clip.clips[motion.rawValue]![0]+step)
+            }
+        }
         let at=f-clock.returnAt
         if f<35 { actor("dali",.turn,f,offset:42) }
         else if f<206 {
@@ -278,15 +297,12 @@ final class Theatre: SKScene {
             else if at<189 { actor("dali",.brake,at-172,offset:-189) }
             else { actor("dali",.home,12,offset:42) }
         }
-        for (who,action,cue) in [("aliu","yawn",clock.yawn),("laojiao","watch",clock.watch)] {
+        for (who,action,cue) in companions {
             if let i=cue.frame { play(who,action,i) }
             else {
                 let left=who=="laojiao"
-                let t=cue.clock+(left ? 57 : 0)
-                let blink=t%177
-                let breath=12+Int(10*sin(Double(t)*0.047))
-                actor(who,blink<11 ? .blink : .home,blink<11 ? blink : breath,
-                      offset:left ? 570 : 226,left:left,depth:4)
+                let (motion,step)=idle(who,cue.clock)
+                actor(who,motion,step,offset:left ? 570 : 226,left:left,depth:4)
             }
         }
         let fade=clock.tableFace=="work" || clock.job != .errand ? min(1,Double(max(0,189-at))/14) : 1
@@ -484,7 +500,7 @@ final class Theatre: SKScene {
         drawPose()
     }
 
-    private func drawPose() {
+    private func drawPose(resuming:Bool=false) {
         for sprite in sprites.values { sprite.isHidden=true }
         stack.removeAll(keepingCapacity:true)
         trace.removeAll(keepingCapacity:true)
@@ -515,9 +531,13 @@ final class Theatre: SKScene {
                 play("props","deal",0,tableOnly:true)
             }
             let reverse=clock.beat == .fold
-            for who in Self.company+["props"] {
-                play(who,reverse ? "open" : clock.beat.rawValue,reverse ? 31-f : clock.pose(for:who))
+            func table(_ prepare:Bool) {
+                for who in Self.company+["props"] {
+                    play(who,reverse ? "open" : clock.beat.rawValue,reverse ? 31-f : clock.pose(for:who),prepare:prepare)
+                }
             }
+            if resuming { table(true) }
+            table(false)
         }
         if events.parked && [.open,.deal,.caught,.work,.peek,.resume,.fold,.close].contains(clock.beat) {
             let fade:CGFloat=clock.beat == .open && !fromCart ? min(1,Double(f+1)/14) :
@@ -682,7 +702,9 @@ final class Theatre: SKScene {
             if value != events.completed { progress(events.completed) }
         }
         if running && !clock.performing { events.finish(now:uptime()) }
-        drawPose()
+        // A hidden theatre can outlive the shared tile cache. Ask every
+        // participant for this beat together after a gap in display ticks.
+        drawPose(resuming:frames>=3)
         glints=glints.compactMapValues { $0.1<12 ? ($0.0,$0.1+1) : nil }
         if was != .free && clock.beat == .free { finished() }
     }

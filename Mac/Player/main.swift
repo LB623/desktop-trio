@@ -32,6 +32,7 @@ private final class Player: NSObject {
     let stage: Stage
     private let keys: Preferences
     private var panel: Overlay!
+    private var output:WorkSurface!
     private var placement: Placement
     private var facing: Facing
     private let needsEntrance: Bool
@@ -94,9 +95,9 @@ private final class Player: NSObject {
             present()
         } else {
             stage.pause(stage.playbackPaused)
-            stage.view?.isPaused=false
             screenChanged()
         }
+        output.isPaused=false
         panel.orderFrontRegardless()
         configurePointer()
     }
@@ -115,16 +116,12 @@ private final class Player: NSObject {
         poll=nil
         panel.ignoresMouseEvents=true
         panel.orderOut(nil)
-        stage.view?.isPaused=true
+        output.isPaused=true
     }
 
     private func present() {
-        let view = SKView(frame: CGRect(origin: .zero, size: stageSize))
-        view.delegate=stage
-        view.allowsTransparency = true
-        view.preferredFramesPerSecond=stage.displayRate
-        view.disableDepthStencilBuffer = true
-
+        let view=WorkSurface(stage)
+        output=view
         panel = Overlay(contentRect: view.frame,
                         styleMask: [.borderless, .nonactivatingPanel],
                         backing: .buffered, defer: false)
@@ -167,7 +164,6 @@ private final class Player: NSObject {
                 self.positionStage(animated:true)
             }
         }
-        view.presentScene(stage)
     }
 
     private var origin: CGPoint {
@@ -585,7 +581,7 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var loading:Cast?
     private var parked:(Cast,CrewPlan)?
     private var play:Theatre!
-    private var stage:SKView!
+    private var stage:WorkSurface!
     private var panel:Overlay!
     private var poll:Timer?
     private var waiting:RehearsalClock.Job?
@@ -636,6 +632,7 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
         do {
             let resources=Bundle.main.resourceURL!
             let cast=try Cast(resources:resources)
+            SceneCanvas.prepare(resources:resources)
             visits=try Visits(resources:resources)
             Preferences.importOnce(prefs,actors:cast.actors,in:NSScreen.screens.first?.visibleFrame ?? .zero)
             visits.automatic = !prefs.bool(forKey:"Visits.manualOnly")
@@ -902,10 +899,7 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func installTable() {
         guard panel==nil else { return }
-        stage=SKView(frame:CGRect(origin:.zero,size:Theatre.points))
-        stage.allowsTransparency=true
-        stage.disableDepthStencilBuffer=true
-        stage.preferredFramesPerSecond=60
+        stage=WorkSurface(play)
         panel=Overlay(contentRect:stage.frame,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
         panel.backgroundColor = .clear
         panel.isOpaque=false
@@ -922,7 +916,6 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
         container.addSubview(stage)
         container.addSubview(surface)
         panel.contentView=container
-        play.install(in:stage,solo:false,friendsOnly:false)
     }
 
     func applicationWillTerminate(_ notification:Notification) {
@@ -1293,6 +1286,7 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
         if item===shift {
             let people=players.compactMap(workwear)
             let look=Workwear.nextShift(people)
+            for person in people { person.stage.prepareWear(look) }
             for person in people { person.change(to:look) }
         } else if let player=member(item),let person=workwear(player) {
             person.change(to:person.next.skinID)

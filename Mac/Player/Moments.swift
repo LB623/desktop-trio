@@ -203,7 +203,7 @@ final class KeyEcho:SKNode {
     ].map { rows in
         let colors:[[UInt8]]=[[0,0,0,0],[47,33,62,255],[255,169,47,255],[255,251,188,255]]
         let data=Data(rows.joined().flatMap { colors[$0.wholeNumberValue ?? 0] })
-        let t=SKTexture(data:data,size:CGSize(width:8,height:8))
+        let t=FrameSource.texture(data:data,size:CGSize(width:8,height:8))
         t.filteringMode = .nearest
         return t
     }

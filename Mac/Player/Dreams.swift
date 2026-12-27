@@ -249,10 +249,18 @@ final class SoloToy:SKNode {
         solid.removeAll()
         isHidden=true
     }
+    private func replacement(_ skin:Skin)->ToyBook? {
+        let clip=moment.flatMap { skin.moments[$0] } ?? role.flatMap { skin.visitClip($0,for:visit)?.book } ?? skin.toy
+        return clip?.ordinary.count==book?.ordinary.count ? clip:nil
+    }
+    func prepareWear(_ skin:Skin) {
+        guard let b=replacement(skin),b.bank !== book?.bank else { return }
+        let clip=boosted ? b.encore : b.ordinary
+        if clip.indices.contains(sample) { b.bank.prepare(clip[sample].map(\.id)) }
+    }
     func advance(_ ticks:Double,skin:Skin,echo:KeyEcho?=nil) {
         guard let b=book else { return }
-        let clip=moment.flatMap { skin.moments[$0] } ?? role.flatMap { skin.visitClip($0,for:visit)?.book } ?? skin.toy
-        if let next=clip,next.ordinary.count==b.ordinary.count { book=next }
+        if let next=replacement(skin) { book=next }
         let old=sample
         if moment == .type,let echo {
             time=keyboard.advance(ticks,from:time,echo:echo,finish:boosted)

@@ -24,6 +24,7 @@ final class Stage: SKScene, SKViewDelegate {
     private let pupils = [SKSpriteNode(),SKSpriteNode()]
     private var previousTime: TimeInterval?
     private var displayed = -1
+    private var needsWorkerTexture=false
     private(set) var boxOpacity: CGFloat
     private var pressPoint: CGPoint?
     private var moved=false
@@ -249,6 +250,14 @@ final class Stage: SKScene, SKViewDelegate {
 
     required init?(coder: NSCoder) { fatalError("Use init(resources:)") }
 
+    // Start all actors' pixel work inside the same menu action. The actual
+    // selections, including changes that must wait for release, stay in wear.
+    func prepareWear(_ skinID:String) {
+        guard skinID != skin.skinID,!toy.recovering,let next=actor.skin(skinID) else { return }
+        if toy.playing { toy.prepareWear(next) }
+        next.atlas.frames.prepareFrame(state.index)
+    }
+
     // An accepted selection replaces any pending one. Re-selecting the current
     // outfit cancels a pending change. No input, motion or clock is reset.
     @discardableResult func wear(_ skinID: String) -> Bool {
@@ -280,9 +289,15 @@ final class Stage: SKScene, SKViewDelegate {
         if displayed != index {
             let feet=skin.atlas.anchors[index]
             echoes.position.x=((feet[0][0]+feet[1][0])/2+9).rounded()
-            worker.texture=skin.atlas.frames[index]
+            needsWorkerTexture=true
             worker.position.x=clip.x[index]
             displayed=index
+        }
+        // A pickup has its own silhouettes. Keep moving the anchors and
+        // hit coordinates, but only upload a worker pose when needed again.
+        if needsWorkerTexture && !toy.recovering {
+            worker.texture=skin.atlas.frames[index]
+            needsWorkerTexture=false
         }
         if !worker.isHidden && !playbackPaused {
             let next=state.nextPose
@@ -517,7 +532,7 @@ final class Stage: SKScene, SKViewDelegate {
                                 bitmapInfo:CGBitmapInfo(rawValue:CGImageAlphaInfo.premultipliedLast.rawValue),
                                 provider:provider,decode:nil,shouldInterpolate:false,intent:.defaultIntent)
             else { clearContact(); return }
-        let texture=SKTexture(cgImage:image)
+        let texture=FrameSource.texture(cgImage:image)
         texture.filteringMode = .nearest
         glint.texture=texture
         glint.size=texture.size()
@@ -554,7 +569,10 @@ final class Stage: SKScene, SKViewDelegate {
     // Leave the existing cadence in place for control changes. A paused
     // worker can keep its last drawable until there is something new to show.
     private var pendingStill=false
-    func refreshStill() { if playbackPaused { pendingStill=true } }
+    var requestFrame:()->Void = {}
+    func refreshStill() {
+        if playbackPaused { pendingStill=true;requestFrame() }
+    }
     var needsFrame:Bool { !playbackPaused || pendingStill || locator.target != nil }
     func view(_ view:SKView,shouldRenderAtTime time:TimeInterval)->Bool {
         needsFrame
@@ -594,12 +612,14 @@ final class Stage: SKScene, SKViewDelegate {
         dream.isPaused=paused
         self.playbackPaused = paused
         pendingStill=paused
+        requestFrame()
         view?.preferredFramesPerSecond=displayRate
     }
 
     var displayRate:Int { playbackPaused && locator.target==nil ? 10 : Int(clip.fps.rounded()) }
     func locate() {
         locator.show(actor.actorID)
+        requestFrame()
         if playbackPaused { view?.preferredFramesPerSecond=displayRate }
     }
     func dismissLocator() {

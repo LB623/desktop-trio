@@ -1,6 +1,47 @@
 import SpriteKit
 import Compression
 import zlib
+import ObjectiveC
+
+// Recovering a texture with cgImage() can submit an implicit Metal readback.
+// Keep its original immutable image for as long as this texture is alive.
+// Neither the pose bank nor a separate image cache owns the extra reference.
+final class FrameSource {
+    private static var key:UInt8=0
+    private let image:CGImage
+    private init(_ image:CGImage) { self.image=image }
+
+    private static func attach(_ texture:SKTexture,_ image:CGImage?)->SKTexture {
+        if let image {
+            objc_setAssociatedObject(texture,&key,FrameSource(image),.OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        }
+        return texture
+    }
+    static func image(for texture:SKTexture)->CGImage? {
+        (objc_getAssociatedObject(texture,&key) as? FrameSource)?.image
+    }
+    static func texture(cgImage:CGImage)->SKTexture {
+        attach(SKTexture(cgImage:cgImage),cgImage)
+    }
+    static func texture(image:NSImage)->SKTexture {
+        attach(SKTexture(image:image),image.cgImage(forProposedRect:nil,context:nil,hints:nil))
+    }
+    static func texture(data:Data,size:CGSize)->SKTexture {
+        let texture=SKTexture(data:data,size:size)
+        // SKTexture(data:) starts at the lower left, unlike CGImage.
+        let stride=Int(size.width)*4
+        var rows=Data()
+        for y in (0..<Int(size.height)).reversed() {
+            rows.append(data[(y*stride)..<((y+1)*stride)])
+        }
+        guard let provider=CGDataProvider(data:rows as CFData) else { return texture }
+        let image=CGImage(width:Int(size.width),height:Int(size.height),bitsPerComponent:8,bitsPerPixel:32,
+                          bytesPerRow:4*Int(size.width),space:CGColorSpaceCreateDeviceRGB(),
+                          bitmapInfo:CGBitmapInfo(rawValue:CGImageAlphaInfo.premultipliedLast.rawValue),
+                          provider:provider,decode:nil,shouldInterpolate:false,intent:.defaultIntent)
+        return attach(texture,image)
+    }
+}
 
 // A compressed page covers neighbouring poses, never a whole costume.
 // Legacy banks stay readable so artists can preview an individual raw render.
@@ -152,6 +193,12 @@ final class Frames {
     struct Mask {
         private let width,height:Int
         let bits:[UInt8] // Identical byte layout to the original bank's packed hit map.
+        init(bits:[UInt8],width:Int,height:Int) {
+            precondition(bits.count==(width*height+7)/8)
+            self.width=width
+            self.height=height
+            self.bits=bits
+        }
         init(_ pixels:Data,_ w:Int,_ h:Int) {
             width=w
             height=h
@@ -716,7 +763,7 @@ final class Frames {
         }
         guard let pixels=preparedPixels(id),let image=image(pixels,w,h)
         else { return Tile(SKTexture(),nil) }
-        let t=SKTexture(cgImage:image)
+        let t=FrameSource.texture(cgImage:image)
         t.filteringMode = .nearest
         let item=Tile(t,layered ? Mask(pixels,w,h) : nil)
         cache.setObject(item,forKey:key,cost:size+(layered ? (w*h+7)/8 : 0))
