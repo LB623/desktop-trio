@@ -1,4 +1,4 @@
-"""An evening at the fair. Read the two native-size layers and the LCD controller RAM."""
+"""Waiting for a cable car. Read the two native-size layers and the LCD controller RAM."""
 import csv
 import hashlib
 from pathlib import Path
@@ -8,7 +8,7 @@ import sys
 import numpy as np
 from PIL import Image, ImageDraw
 
-from fairground import midway
+from station import station
 from lightPreview import face, simulator, take, SIZE
 
 
@@ -36,16 +36,15 @@ def preview(crew,pocket,output):
         ledgers[path]=rows
         lcd[path]=simulator(path/'display.bin',len(rows))
     assert sum(r['seated']=='true' for r in ledgers[pocket] if r['take']=='delivery')==76
-    assert any(r['away']=='true' for r in ledgers[crew] if r['take']=='errand')
-    assert any(r['event']=='change' for r in ledgers[pocket] if r['take']=='hatch')
-    assert any(r['pose']=='lift' for r in ledgers[crew] if r['take']=='lift')
+    assert any(r['event']=='encore' for r in ledgers[pocket] if r['take']=='guest')
+    assert any(r['pose']=='nap' for r in ledgers[crew] if r['take']=='doze')
     clips=[
-        (crew,'tailor',14,282,'收好牌，准备出摊','橙色标记点到谁，谁就换上夜班装。'),
-        (crew,'lift',72,420,'先搬个箱子','大力握紧把手，试试一个人能不能抬起来。'),
-        (pocket,'cart',24,390,'大力也想搭个便车','小车开动，这回轮到他坐上去了。'),
-        (crew,'drag',14,180,'小满先到一步','在半空换了两次衣服，落地还是那顶星灯帽。'),
-        (crew,'errand',202,330,'给大力留个位子','他出门办事，阿溜打个哈欠，老焦还在望风。'),
-        (pocket,'hatch',52,438,'今晚，谁带娃？','模拟小屏按键选中蓝帽。看蛋最后落到谁那儿。'),
+        (pocket,'plane',12,420,'飞一架纸飞机','等车的时候，纸飞机先出发了。'),
+        (pocket,'guest',4,288,'四个人，四件事','喝咖啡、敲键盘、看电影。小满这边亮了起来。'),
+        (pocket,'away',226,360,'大力出门了','桌旁还剩两位，他们各自忙了起来。'),
+        (pocket,'delivery',20,408,'搭个顺风车','大力和老焦一人一头，阿溜坐上箱子搭个便车。'),
+        (crew,'drag',14,180,'帽檐上的星星','拎起小满，半空中换两次衣服。'),
+        (crew,'doze',20,444,'再眯一会儿','趁大伙儿睡着换身衣服，醒来接着打牌。'),
     ]
     total=sum(clip[3] for clip in clips)
     colours=np.array([[207,226,166],[23,39,47]],dtype='u1')
@@ -62,13 +61,13 @@ def preview(crew,pocket,output):
             print(chapter,len(expected),action,start,length,flush=True)
             for i,raw in enumerate(take(movie,start,length)):
                 frame=Image.new('RGB',(1280,720),'#171f36')
-                frame.paste(midway((0,0,1,1,2,3)[chapter-1],len(expected)))
+                frame.paste(station((0,0,1,1,2,2)[chapter-1],len(expected)))
                 overlay(frame,raw)
                 d=ImageDraw.Draw(frame)
                 gold='#ffd480'
                 d.rectangle((0,552,1279,555),'#465571')
                 d.rectangle((0,552,(len(expected)+1)*1280//total,555),gold)
-                d.text((45,590),f'底下那仨   /   2.4     ·     夜市开张了     {chapter:02}   /   06',
+                d.text((45,590),f'底下那仨   /   2.5     ·     雪山缆车站     {chapter:02}   /   06',
                        font=face(20),anchor='lm',fill=gold)
                 d.text((43,635),title,font=face(38),anchor='lm',fill='#fff5df')
                 d.text((45,686),line,font=face(22),anchor='lm',fill='#d9deef')
@@ -81,7 +80,7 @@ def preview(crew,pocket,output):
                 sink.stdin.write(frame.tobytes())
         sink.stdin.close()
         assert sink.wait()==0
-    assert len(expected)==total==2040
+    assert len(expected)==total==2100
     panel=subprocess.check_output(['ffmpeg','-nostdin','-v','error','-xerror','-i',output,'-vf',
         'crop=512:128:722:573:exact=1,scale=128:32:flags=neighbor','-pix_fmt','gray','-f','rawvideo','-'])
     assert np.array_equal(np.frombuffer(panel,dtype='u1').reshape(-1,32,128)<112,np.stack(expected))
