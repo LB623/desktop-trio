@@ -13,7 +13,7 @@ for file in Player/*.swift; do
     if [[ "$file" != Player/main.swift && "$file" != Player/MacInputs.swift && "$file" != Player/MediaState.swift ]]; then sources+=("$file"); fi
 done
 swiftc -j 6 -swift-version 5 -O -parse-as-library "${sources[@]}" \
-  Tests/InteractionTests.swift Tests/{TapTests,FacingTests,Paused}.swift Tests/Personal.swift -o "$work/personal"
+  Tests/InteractionTests.swift Tests/{TapTests,FacingTests,Paused}.swift Tests/PersonalChecks.swift -o "$work/personal"
 {
     shasum -a 256 "$app"/Contents/MacOS/VisitLive
     echo "Read-only assets $res"

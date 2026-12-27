@@ -2,7 +2,7 @@
 
 住在 Mac 桌面边上的像素小伙伴。你敲键盘，大力、阿溜和老焦掏出小键盘跟打。小满捧着一只萤火虫来串门。窗边还有垂耳兔奶糖和小海豹泡泡。卷角云羊绵绵和邮差蓝鹊啾啾，刚在这里开了间云朵邮局。
 
-[下载 Mac 版](https://github.com/LB623/desktop-trio/releases/latest) · [看云朵邮局](https://github.com/LB623/desktop-trio/releases/download/v1.60/desktop-trio-post.mp4) · [看隔天回礼](https://github.com/LB623/desktop-trio/releases/download/v1.40/desktop-trio-gifts.mp4) · [看窗边朋友和小屏同步](https://github.com/LB623/desktop-trio/releases/download/v1.30/desktop-trio-preview.mp4) · [看 1.30 工友小剧场](https://github.com/LB623/desktop-trio/releases/download/v1.30/desktop-trio-workers.mp4) · [接一块小屏](#接一块小屏) · [从源码构建](#从源码构建) · [授权范围](#授权范围)
+[下载 Mac 版](https://github.com/LB623/desktop-trio/releases/latest) · [看 36 秒换图演示](https://github.com/LB623/desktop-trio/releases/download/v2.0/desktop-trio-personal.mp4) · [看云朵邮局](https://github.com/LB623/desktop-trio/releases/download/v1.60/desktop-trio-post.mp4) · [看隔天回礼](https://github.com/LB623/desktop-trio/releases/download/v1.40/desktop-trio-gifts.mp4) · [看窗边朋友和小屏同步](https://github.com/LB623/desktop-trio/releases/download/v1.30/desktop-trio-preview.mp4) · [看 1.30 工友小剧场](https://github.com/LB623/desktop-trio/releases/download/v1.30/desktop-trio-workers.mp4) · [接一块小屏](#接一块小屏) · [从源码构建](#从源码构建) · [授权范围](#授权范围)
 
 [![大力、阿溜、老焦和小满与垂耳兔奶糖、小海豹泡泡站在窗台上](docs/cover.png)](https://github.com/LB623/desktop-trio/releases/download/v1.30/desktop-trio-preview.mp4)
 
@@ -11,6 +11,16 @@
 适用于 Apple Silicon 和 macOS 13 及以上。在发行页选择 `desktop-trio-版本号-macOS-arm64.zip`，解压后打开「底下那仨」。应用只做了本地签名，未经 Apple 公证，系统可能阻止直接打开。也可以在自己的 Mac 上从源码构建。
 
 菜单栏里找「那仨」。桌面版背景透明，窗台、屋顶、手势和字幕只出现在演示里。
+
+### 把自己画的角色带到桌面
+
+[下载离线工坊和两个样例](https://github.com/LB623/desktop-trio/releases/download/v2.0/desktop-trio-studio.zip) · [工坊说明](Mac/Studio/README.md)
+
+在「窗边朋友」选「打开角色工坊…」，或用浏览器打开解压后的 `Studio.html`。拖入自己的透明 PNG，标出眼睛、左右手和脚底，看看它怎样伸手摘星。还能画一张 16×20 的小头像，看看在 128×32 小屏上的样子。
+
+点「导出伙伴」，回到「窗边朋友」选「试用 .trio 作品…」。选「取消试用，恢复原阵容」回到之前的名单。想一直留下它，就选「保留…，替换自定义伙伴」。只有一个自定义位置，换之前可先「导出我的作品…」备份，内置伙伴不受影响。自定义伙伴能和其他伙伴一起玩，使用工坊生成的九个动作和动态拎起过渡，暂不参加专属回礼剧情。
+
+作品包含编辑用图、动作图集、锚点和小屏点阵。编辑和存档都在本机完成。分享前请确认你拥有相关素材的分发权。示例供本机编辑试用。
 
 ### 只想先试一只
 
@@ -28,7 +38,7 @@
 
 在「窗边朋友」选「只看云朵邮局」，绵绵和啾啾就会一起出现。绵绵打个喷嚏，云信落到啾啾头上。隔天再见面，啾啾把回信折成纸飞机。两只都空闲时，选「预演隔天回礼」可以立刻看回信。
 
-也可以先选「只看啾啾」，再叫泡泡来。把它们调成相同速度，选「让两只坐到一起」，看泡泡送来一颗星。已经送过的礼物不会重复记账。「都来玩」会请四位窗边朋友一起出现。
+也可以先选「只看啾啾」，再叫泡泡来。把它们调成相同速度，选「让两只坐到一起」，看泡泡送来一颗星。已经送过的礼物不会重复记账。「都来玩」会请所有已安装的窗边朋友一起出现。
 
 ### 隔天回礼
 
@@ -60,7 +70,7 @@
 
 ## 接一块小屏
 
-小屏每页最多显示六位。人数超出时，工友留在原位，窗边朋友每八秒轮换。交换礼物时，当事双方会相邻、相向，送完后恢复轮换。全组窗边朋友都暂停时停止翻页。1.60 固件能认出绵绵和啾啾，1.50 固件沿用兔子和海豹的轮廓。
+小屏每页最多显示六位。人数超出时，工友留在原位，窗边朋友每八秒轮换。交换礼物时，当事双方会相邻、相向，送完后恢复轮换。全组窗边朋友都暂停时停止翻页。2.0 固件在握手后能画出自定义头像，旧固件用奶糖代替。1.60 固件能认出绵绵和啾啾，1.50 固件沿用兔子和海豹的轮廓。
 
 **手边没板也能试。** 在仓库根目录运行 `python3.11 ESP32/tools/virtual.py`，先看自动演示，再按 `C` 停发，按 `3` 换成泡泡，等两秒后按 `C` 重连。按 `Q` 退出。需要 Xcode 命令行工具。[虚拟小屏操作说明](ESP32/固件说明.md#先玩虚拟小屏)
 
@@ -70,7 +80,7 @@
 
 目前针对原版 ESP32 和 KEYES ST7567A 模块做了离线联调，实物待验。第一次在 Mac 上运行 `python3.11 ESP32/tools/probe.py --find`，再只接主板。它会列出插入后新增的 USB 串口候选，不打开串口，也无法判断板型。
 
-按[首次接板说明](ESP32/固件说明.md#第一次接)核对芯片和容量。断电并确认[屏幕型号和电平](ESP32/固件说明.md#接线前核对电平)后再接屏。从 1.28 起需要图形版本 2 的[固件源码包](https://github.com/LB623/desktop-trio/releases/download/v1.60/desktop-trio-esp32-keyes-source.zip)。刷好固件，在应用菜单「口袋工地 · ESP32」里手动选择端口。串口传输角色、道具、按键和同步数据，具体范围见[串口协议](ESP32/PROTOCOL.md)。
+按[首次接板说明](ESP32/固件说明.md#第一次接)核对芯片和容量。断电并确认[屏幕型号和电平](ESP32/固件说明.md#接线前核对电平)后再接屏。从 1.28 起需要图形版本 2 的[固件源码包](https://github.com/LB623/desktop-trio/releases/download/v2.0/desktop-trio-esp32-keyes-source.zip)。刷好固件，在应用菜单「口袋工地 · ESP32」里手动选择端口。串口传输角色、道具、按键和同步数据，具体范围见[串口协议](ESP32/PROTOCOL.md)。
 
 如果接了外部按键，刷好固件后重新上电，看到 `USB` 就按住 1.2 秒。还没连接 Mac 应用时，小屏会自己演一遍「小满的彩蛋」。接入时，Mac 的当前画面会接手。各人的夜班装在小屏上以帽灯标记。
 
@@ -103,6 +113,7 @@ bash Mac/Player/build.sh
 
 - [Mac/Player](Mac/Player) 包含 AppKit 窗口、SpriteKit 场景、角色状态和桌面信号。可从 [Stage.swift](Mac/Player/Stage.swift) 的单人动作和 [Visits.swift](Mac/Player/Visits.swift) 的多人串门读起。
 - [Mac/Art](Mac/Art) 提供基础角色、道具和互动动作的绘制脚本。试着单独重绘大力喝咖啡的两种结局。
+- 在仓库里构建 Mac 版，解压工坊 ZIP 后执行 `bash Mac/Tests/studio.sh /path/to/样例目录`。目录中要有 `sprig.trio`、`tuque.trio`。测试会在 `Mac/Review/过程/` 生成 1,200 帧 Mac 图像和模拟小屏数据，另需约 3.3 GiB 空间。不会更改个人存档。
 - `bash Mac/Tests/post.sh` 离屏重放 25 秒寄信、回信、拎起和四位伙伴独立活动。另备 1.50 仓库中的 ESP32 源码目录，运行 `bash Mac/Tests/post-check.sh /path/to/1.50/ESP32` 验证旧固件兼容与轮显。
 - 构建 Mac 版后运行 `bash Mac/Tests/palm.sh`，核对手、萤火虫、小屏和模拟灯的时序。运行 `bash Mac/Tests/palm-film.sh` 生成主片和中断原片，需要绘图环境与 FFmpeg。
 - [Keepsakes.swift](Mac/Player/Keepsakes.swift) 按角色标识配对，出手和接触点从 [keepsakes.py](Mac/Art/keepsakes.py) 生成。运行 `bash Mac/Tests/gifts.sh` 离屏复现送礼、中断与模拟次日重逢。测试只使用内存中的记录和模拟日期。

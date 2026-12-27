@@ -27,8 +27,8 @@ struct PocketScene {
 
     init(_ cast:Cast) {
         roster=cast.actors
-        // Keep the top four IDs for window companions on legacy displays.
-        ids=Dictionary(uniqueKeysWithValues:cast.actors.prefix(251).enumerated().map {
+        // Keep the top five IDs for window companions on legacy displays.
+        ids=Dictionary(uniqueKeysWithValues:cast.actors.prefix(250).enumerated().map {
             ($0.element.actorID,UInt8($0.offset+1))
         })
     }
@@ -144,11 +144,13 @@ struct PocketScene {
         guard s.active else { return nil }
         var a:Pocket.Actor
         let profile=s.book.gift
-        switch profile?.projection ?? s.book.id {
+        if s.book.portrait != nil {
+            a=Pocket.Actor(id:251,role:.bunny)
+        } else { switch profile?.projection ?? s.book.id {
         case "puff","bunny": a=Pocket.Actor(id:profile?.wireID ?? 254,role:.bunny)
         case "pip","seal": a=Pocket.Actor(id:profile?.wireID ?? 255,role:.seal)
         default: return nil
-        }
+        } }
         a.left=s.facingLeft
         a.frame=s.sample
         a.duration=s.count
@@ -482,6 +484,9 @@ struct PocketScene {
         for (i,var a) in guests.enumerated() {
             a.x=slot(cast.count+extra.count+i)
             s.actors.append(a)
+        }
+        if guests.contains(where:{ $0.id==251 }) {
+            s.setPortrait(friends.first(where:{ $0.active && $0.book.portrait != nil })?.book.portrait)
         }
         if let table { scene(table,&s) }
         else {

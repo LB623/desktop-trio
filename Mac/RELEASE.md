@@ -2,7 +2,9 @@
 
 主仓库保留程序、绘制脚本、测试和封面。安装包、完整图集和离屏验收原片留在 Git 之外。发布用 [GitHub Releases](https://github.com/LB623/desktop-trio/releases)。以下命令在仓库根目录执行。
 
-首页为每支演示固定对应的发行版本。1.40 的隔天回礼用 `desktop-trio-gifts.mp4`。其余三支基础演示沿用 1.30 附件。窗边朋友与小屏对照片用 `desktop-trio-preview.mp4`，工友小剧场用 `desktop-trio-workers.mp4`，小屏放大演示用 `desktop-trio-lcd.mp4`。发布前按[验证说明](../README.md#看代码和验证)重放，确认影片与当前程序一致，再核对附件名和校验值。
+2.0 的工坊位于 `Mac/Studio/Studio.html`。构建时随 Mac 应用签名。独立附件 `desktop-trio-studio.zip` 收录同一 HTML、工坊说明、LICENSE、ARTWORK.md 和两份经核对的原创示例 `sprig.trio` 与 `tuque.trio`。个人项目和原图不进入仓库或安装包。离屏验收方法见[验证说明](../README.md#看代码和验证)。
+
+首页为每支演示固定对应的发行版本。2.0 的换图演示用 `desktop-trio-personal.mp4`。1.60 的云朵邮局用 `desktop-trio-post.mp4`。1.50 的掌心萤火用 `desktop-trio-palm.mp4`。1.40 的隔天回礼用 `desktop-trio-gifts.mp4`。其余三支基础演示沿用 1.30 附件。窗边朋友与小屏对照片用 `desktop-trio-preview.mp4`，工友小剧场用 `desktop-trio-workers.mp4`，小屏放大演示用 `desktop-trio-lcd.mp4`。发布前按[验证说明](../README.md#看代码和验证)重放，确认影片与当前程序一致，再核对附件名和校验值。
 
 ## 用补丁升级
 

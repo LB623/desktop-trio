@@ -6,7 +6,7 @@ import SpriteKit
 
 private func require(_ ok: Bool,_ why: @autoclosure () -> String, line: UInt = #line) {
     if !ok {
-        FileHandle.standardError.write(Data("FAIL Personal.swift:\(line) \(why())\n".utf8))
+        FileHandle.standardError.write(Data("FAIL PersonalChecks.swift:\(line) \(why())\n".utf8))
         exit(1)
     }
 }
@@ -265,7 +265,7 @@ private func film(_ cast:Cast,_ out:URL,_ rate:String) throws {
     try csv.write(to:out.appendingPathComponent(rate+".csv"),atomically:true,encoding:.utf8)
 }
 
-@main struct Personal {
+@main struct PersonalChecks {
     static func main() throws {
         let args=CommandLine.arguments
         let folder=URL(fileURLWithPath:args[1])

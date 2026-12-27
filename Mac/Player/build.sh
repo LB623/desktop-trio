@@ -67,6 +67,7 @@ xcrun swiftc -parse-as-library -swift-version 5 -O -target "$(uname -m)-apple-ma
     "$src"/*.swift "$src"/../Pocket/*.swift -o "$contents/MacOS/VisitLive"
 rsync -a --exclude='.packed' --exclude='.DS_Store' --exclude='*/Skins/*/*.png' "$assets/" "$contents/Resources/"
 cp "$src/../../LICENSE" "$src/../../ARTWORK.md" "$contents/Resources/"
+cp "$src/../Studio/Studio.html" "$contents/Resources/"
 cp "$src/Info.plist" "$contents/"
 plutil -lint "$contents/Info.plist"
 codesign --force --sign - "$app"

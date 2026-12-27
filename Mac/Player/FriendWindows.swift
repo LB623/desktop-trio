@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 import SpriteKit
 
 private final class FriendPanel:NSPanel {
@@ -12,6 +13,14 @@ private final class FriendPanel:NSPanel {
     let scene:FriendStage
     let phase:Int
     let portrait:NSImage
+    var trying=false
+    func saveSettings() {
+        if trying { return }
+        let prefs=UserDefaults.standard,id=scene.book.id
+        prefs.set(!scene.pointerEnabled,forKey:"Friends.pass."+id)
+        prefs.set(scene.slow,forKey:"Friends.slow."+id)
+        if let saved=placement.saved { prefs.set(saved,forKey:anchor) }
+    }
     private var panel:FriendPanel?
     private var timer:Timer?
     private var placement:Placement
@@ -86,7 +95,7 @@ private final class FriendPanel:NSPanel {
     func sit(at spot:CGPoint,in area:CGRect) {
         placement=Placement(saved:[(spot.x-area.minX)/max(1,area.width-80),
                                    (spot.y-area.minY)/max(1,area.height-102)])
-        UserDefaults.standard.set(placement.saved,forKey:anchor)
+        saveSettings()
         panel?.setFrameOrigin(spot)
         track()
     }
@@ -95,7 +104,7 @@ private final class FriendPanel:NSPanel {
         finish(cancel:true)
         if let taken {
             placement=Placement.newcomer(in:area,occupied:taken)
-            UserDefaults.standard.set(placement.saved,forKey:anchor)
+            saveSettings()
         }
         panel?.setFrameOrigin(placement.restore(in:area,wide:false,left:scene.facingLeft))
         track()
@@ -164,7 +173,7 @@ private final class FriendPanel:NSPanel {
         } else if let area {
             let moved=placement.moving
             placement.finish(at:panel.frame.origin,in:area)
-            if moved { UserDefaults.standard.set(placement.saved,forKey:anchor) }
+            if moved { saveSettings() }
         }
         track()
     }
@@ -175,6 +184,9 @@ private final class FriendPanel:NSPanel {
     private let menu=NSMenu()
     private let root:URL
     private var visitors=[FriendView]()
+    private var personal:Personal?
+    private var trial:(previous:Personal?,roster:FriendRoster)?
+    private var installedIDs:[String] { visitors.map { $0.scene.book.id } }
     private var roster:FriendRoster
     private let individual:Bool
     private let prefs=UserDefaults.standard
@@ -199,14 +211,19 @@ private final class FriendPanel:NSPanel {
     var neighbors:()->[CGRect] = { [] }
     var workersChanged:()->Void = {}
     private enum Action {
-        case world(String),join,only,trick,nap,slow,pause,through,place,all,workers,dismiss,sit,preview,automatic
+        case design,load,adopt,undo,export,world(String),join,only,trick,nap,slow,pause,through,place,all,workers,dismiss,sit,preview,automatic
     }
 
     init(_ root:URL,solo:FriendBook?=nil) {
         self.root=root
         individual=solo != nil
         let defaults=UserDefaults.standard
-        roster=FriendRoster(ids:(try? FriendBook.names(root)) ?? [],saved:defaults.stringArray(forKey:"Friends.invited") ?? [],
+        var ids=(try? FriendBook.names(root)) ?? []
+        if solo==nil {
+            personal=try? Personal.load(Personal.slot,root:root)
+            if let personal { ids.append(personal.book.id) }
+        }
+        roster=FriendRoster(ids:ids,saved:defaults.stringArray(forKey:"Friends.invited") ?? [],
                             only:defaults.bool(forKey:"Friends.only"))
         super.init()
         menu.delegate=self
@@ -223,7 +240,9 @@ private final class FriendPanel:NSPanel {
     // until a saved visitor returns or the submenu is actually opened.
     private func prepare() {
         guard visitors.isEmpty else { return }
-        guard let books=try? FriendBook.load(root),books.map(\.id)==roster.ids else {
+        guard var books=try? FriendBook.load(root) else { roster.dismiss();return }
+        if let personal { books.append(personal.book) }
+        guard books.map(\.id)==roster.ids else {
             roster.dismiss()
             return
         }
@@ -355,6 +374,44 @@ private final class FriendPanel:NSPanel {
         item.isEnabled = !suspended
         item.title=roster.selected.isEmpty ? "窗边朋友":"窗边朋友 · \(roster.selected.count) 只"
     }
+    private func swap(_ value:Personal?) {
+        for pet in visitors where pet.scene.book.portrait != nil { pet.leave() }
+        visitors.removeAll { $0.scene.book.portrait != nil }
+        personal=value
+        if let value {
+            let pet=FriendView(value.book,phase:0)
+            pet.trying=trial != nil
+            visitors.append(pet)
+        }
+    }
+    private func pick() throws {
+        let panel=NSOpenPanel()
+        panel.title="试用一位自己创作的伙伴"
+        panel.prompt="试用"
+        panel.canChooseDirectories=false
+        panel.allowsMultipleSelection=false
+        panel.allowedContentTypes=[UTType(filenameExtension:"trio") ?? .data]
+        guard panel.runModal() == .OK,let url=panel.url else { return }
+        let value=try Personal.load(url,root:root)
+        if trial==nil { trial=(personal,roster) }
+        swap(value)
+        roster=FriendRoster(ids:installedIDs,saved:[value.book.id],only:true)
+    }
+    private func exportPersonal() throws {
+        guard let personal else { return }
+        let panel=NSSavePanel()
+        panel.title="导出自己的伙伴与编辑源图"
+        panel.nameFieldStringValue=personal.book.id+".trio"
+        panel.allowedContentTypes=[UTType(filenameExtension:"trio") ?? .data]
+        guard panel.runModal() == .OK,let url=panel.url else { return }
+        try personal.save(to:url)
+    }
+    private func warn(_ text:String) {
+        let alert=NSAlert()
+        alert.messageText=text
+        alert.addButton(withTitle:"好")
+        alert.runModal()
+    }
     func menuNeedsUpdate(_ menu:NSMenu) {
         prepare()
         menu.removeAllItems()
@@ -369,6 +426,14 @@ private final class FriendPanel:NSPanel {
             button.representedObject=(action,pet)
         }
         if !individual {
+            add(menu,"打开角色工坊…",.design)
+            add(menu,"试用 .trio 作品…",.load)
+            if trial != nil,let personal {
+                add(menu,"保留"+personal.book.name+"，替换自定义伙伴",.adopt)
+                add(menu,"取消试用，恢复原阵容",.undo)
+            }
+            if personal != nil { add(menu,"导出我的作品…",.export) }
+            menu.addItem(.separator())
             let worlds=Set(visitors.compactMap { $0.scene.book.gift?.world })
             for world in worlds.sorted() {
                 let members=visitors.filter { $0.scene.book.gift?.world==world }
@@ -423,7 +488,35 @@ private final class FriendPanel:NSPanel {
     @objc private func command(_ button:NSMenuItem) {
         guard !suspended,let (action,pet)=button.representedObject as? (Action,FriendView?) else { return }
         let old=roster
+        var force=false
         switch action {
+        case .design:
+            if !NSWorkspace.shared.open(root.appendingPathComponent("Studio.html")) {
+                warn("无法打开角色工坊，请检查应用是否完整。")
+            }
+            return
+        case .load:
+            do { try pick();force=trial != nil }
+            catch { warn("无法试用。请从角色工坊重新导出完整的 .trio 作品，使用尚未被内置角色占用的标识。");return }
+        case .undo:
+            guard let prior=trial else { return }
+            trial=nil
+            swap(prior.previous)
+            roster=prior.roster
+            force=true
+        case .adopt:
+            guard let personal,trial != nil else { return }
+            do { try personal.save(to:Personal.slot) }
+            catch { warn("无法保存作品，原来的伙伴仍然保留。");return }
+            trial=nil
+            if let current=visitors.first(where:{ $0.trying }) {
+                current.trying=false
+                current.saveSettings()
+            }
+            force=true
+        case .export:
+            do { try exportPersonal() } catch { warn("导出失败，请另选一个可写位置。") }
+            return
         case .automatic:
             prefs.set(automatic,forKey:"Friends.quiet")
             if !automatic { gifts.cancel() }
@@ -448,16 +541,18 @@ private final class FriendPanel:NSPanel {
             case .through:
                 pet.finish(cancel:true)
                 s.pointerEnabled.toggle()
-                prefs.set(!s.pointerEnabled,forKey:"Friends.pass."+id)
+                pet.saveSettings()
                 pet.track()
-            case .slow: s.slow.toggle();prefs.set(s.slow,forKey:"Friends.slow."+id)
+            case .slow: s.slow.toggle();pet.saveSettings()
             case .place: pet.reposition(avoiding:neighbors()+visitors.filter { $0 !== pet }.compactMap(\.occupied))
             default: return
             }
         }
-        if old != roster {
-            prefs.set(roster.saved,forKey:"Friends.invited")
-            prefs.set(only,forKey:"Friends.only")
+        if force || old != roster {
+            if trial==nil {
+                prefs.set(roster.saved,forKey:"Friends.invited")
+                prefs.set(only,forKey:"Friends.only")
+            }
             apply()
             workersChanged()
         }

@@ -20,10 +20,42 @@ enum FriendMove:String,CaseIterable {
 struct FriendBook {
     let id,name,species,trick:String
     let gift:GiftProfile?
-    let frames:Frames
+    let portrait:[UInt8]?
+    let frames:FriendTiles
     let clips:[FriendMove:[[Int]]]
     let lifts:[FriendMove:[[[Int]]]]
 
+    init(_ file:Personal.File,atlas:PersonalTiles) {
+        id=file.id
+        name=file.name
+        species=file.species
+        trick=file.trick
+        portrait=Array(file.portrait)
+        frames=atlas
+        gift=nil
+        var poses=[FriendMove:[[Int]]](),paths=[FriendMove:[[[Int]]]]()
+        for move in FriendMove.allCases where move != .lift {
+            let cells=file.clips[move.rawValue]!
+            let clip=cells.enumerated().map { n,tile ->[Int] in
+                let shadow=move == .carry ? 0:move == .land ? min(n*11,75):75
+                return [tile,0,0,atlas.foot,atlas.radius,shadow]
+            }
+            poses[move]=clip
+            guard move != .carry else { continue }
+            paths[move]=clip.map { row in
+                // Start a pickup at the currently visible cell, with the
+                // shadow losing contact before the hanging arc takes over.
+                (0..<12).map { n in
+                    var p=row
+                    if n>0 { p[0]=n==11 ? file.clips["carry"]![0]:atlas.count+row[0]*10+n-1 }
+                    p[5]=max(0,row[5]*(9-n)/9)
+                    return p
+                }
+            }
+        }
+        clips=poses
+        lifts=paths
+    }
     private struct Tracks:Decodable {
         let name,species,trick:String
         let clips:[String:[[Int]]]
@@ -69,6 +101,7 @@ struct FriendBook {
         species=book.species
         trick=book.trick
         gift=profile.flatMap { $0.valid(for:poses) ? $0:nil }
+        portrait=nil
         frames=atlas
         clips=poses
         lifts=paths
