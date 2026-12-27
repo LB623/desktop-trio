@@ -1,5 +1,6 @@
 import Foundation
 import CoreGraphics
+import Compression
 import zlib
 
 struct FriendBitmap {
@@ -85,9 +86,104 @@ final class FriendCanvas {
     private var footprint=[UInt16]()
     private(set) var revision=0
     private(set) var image:CGImage?
-    var mask:Frames.Mask? { bitmap?.mask }
+    private(set) var mask:Frames.Mask?
+    private let frames:FriendTiles
 
-    init(_ shadows:FriendShadows) { self.shadows=shadows }
+    // Only the current repeating action, in this canvas. A delta is
+    // usable only when both poses (including origin and shadow) match.
+    private struct Step:Hashable {
+        let from,to:[Int]
+    }
+    private struct RepeatFrame {
+        let start,length,width,height:Int
+    }
+    private var loop:FriendMove?
+    private var previous:Data?
+    private var saved=[Step:RepeatFrame]()
+    private var skipped=Set<Step>()
+    private(set) var savedBytes=0
+    private var storage:NSPurgeableData?
+    private static let limit=2560*1024
+    private static let size=160*204*4
+#if TRIO_LOOP_STATS
+    private(set) var hits=0,draws=0,failures=0,overflows=0
+    func purge() { storage?.discardContentIfPossible() }
+#endif
+
+    init(_ shadows:FriendShadows,_ frames:FriendTiles) {
+        self.shadows=shadows
+        self.frames=frames
+    }
+
+    func contains(_ p:[Int])->Bool {
+        previous != nil && saved[Step(from:pose,to:p)] != nil
+    }
+
+    private func discardLoop() {
+        previous=nil
+        loop=nil
+        storage=nil
+        saved=[:]
+        skipped=[]
+        savedBytes=0
+    }
+
+    private func difference(_ image:inout Data,_ reference:Data) {
+        image.withUnsafeMutableBytes { pixels in
+            reference.withUnsafeBytes { base in
+                let frame=pixels.bindMemory(to:UInt64.self),source=base.bindMemory(to:UInt64.self)
+                for i in frame.indices { frame[i] ^= source[i] }
+            }
+        }
+    }
+
+    // The OS may reclaim the whole block between draws. No decoded
+    // image or click map ever points into this discardable storage.
+    private func remember(_ step:Step,_ data:Data,_ reference:Data,_ bitmap:FriendBitmap) {
+        let budget=min(32768,Self.limit-savedBytes)
+        guard budget>0,!skipped.contains(step) else { return }
+        if let storage {
+            guard storage.beginContentAccess() else { discardLoop();return }
+        } else {
+            storage=NSPurgeableData(length:Self.limit)
+        }
+        guard let storage else { return }
+        defer { storage.endContentAccess() }
+        var delta=data
+        difference(&delta,reference)
+        delta.append(contentsOf:bitmap.mask.bits)
+        let n=delta.withUnsafeBytes { src in
+            let start=storage.mutableBytes.advanced(by:savedBytes).assumingMemoryBound(to:UInt8.self)
+            return compression_encode_buffer(start,budget,src.bindMemory(to:UInt8.self).baseAddress!,
+                                             src.count,nil,COMPRESSION_LZ4_RAW)
+        }
+        if n>0 {
+            saved[step]=RepeatFrame(start:savedBytes,length:n,width:bitmap.width,height:bitmap.height)
+            savedBytes+=n
+        } else {
+            skipped.insert(step)
+#if TRIO_LOOP_STATS
+            overflows+=1
+#endif
+        }
+    }
+
+    private func restore(_ item:RepeatFrame,_ reference:Data)->(Data,Frames.Mask)? {
+        guard let storage,storage.beginContentAccess() else { return nil }
+        defer { storage.endContentAccess() }
+        let size=Self.size
+        var data=Data(count:size+(item.width*item.height+7)/8)
+        let n=data.withUnsafeMutableBytes { dst in
+            let src=storage.bytes.advanced(by:item.start).assumingMemoryBound(to:UInt8.self)
+            return compression_decode_buffer(dst.bindMemory(to:UInt8.self).baseAddress!,dst.count,
+                                             src,item.length,nil,COMPRESSION_LZ4_RAW)
+        }
+        guard n==data.count else { return nil }
+        let map=Frames.Mask(bits:Array(data[size...]),width:item.width,height:item.height)
+        data.count=size
+        difference(&data,reference)
+        return (data,map)
+    }
 
     private func makeImage(_ bytes:Data)->CGImage? {
         guard !bytes.isEmpty,let provider=CGDataProvider(data:bytes as CFData) else { return nil }
@@ -98,6 +194,8 @@ final class FriendCanvas {
     }
 
     func clear() {
+        discardLoop()
+        mask=nil
         pose=[]
         bitmap=nil
         image=nil
@@ -109,13 +207,43 @@ final class FriendCanvas {
         let alpha=premultiplied ? 255:a
         return UInt32(a)<<24 | mul(r,alpha)<<16 | mul(g,alpha)<<8 | mul(b,alpha)
     }
-    func draw(_ frames:FriendTiles,_ p:[Int],_ left:Bool)->Bool {
+    func draw(_ p:[Int],_ left:Bool,_ move:FriendMove)->Bool {
+        let repeating=move == .idle || move == .sleep
+        if left != facingLeft || (repeating && loop != move) {
+            discardLoop()
+            if repeating { loop=move }
+        }
+        if !repeating { previous=nil }
         if pose==p && facingLeft==left { return true }
-        if pose.isEmpty || p[3] != pose[3] || p[4] != pose[4] || facingLeft != left {
+        let step=Step(from:pose,to:p)
+        if let previous,let item=saved[step] {
+            if let (pixels,map)=restore(item,previous),let result=makeImage(pixels) {
+                bitmap=nil
+                footprint=[]
+                mask=map
+                self.previous=pixels
+                image=result
+                pose=p
+                facingLeft=left
+                revision &+= 1
+#if TRIO_LOOP_STATS
+                hits+=1
+#endif
+                return true
+            }
+#if TRIO_LOOP_STATS
+            failures+=1
+#endif
+            discardLoop()
+        }
+#if TRIO_LOOP_STATS
+        draws+=1
+#endif
+        if footprint.isEmpty || pose.isEmpty || p[3] != pose[3] || p[4] != pose[4] || facingLeft != left {
             guard let mask=shadows.footprint(center:p[3],radius:p[4],left:left) else { return false }
             footprint=mask
         }
-        if pose.first != p[0] { bitmap=frames.bitmap(p[0]) }
+        if bitmap==nil || pose.first != p[0] { bitmap=frames.bitmap(p[0]) }
         guard let bitmap,p[1]>=0,p[2]>=0,p[1]+bitmap.width<=160,p[2]+bitmap.height<=204 else { return false }
         var out=Data(count:160*204*4)
         out.withUnsafeMutableBytes { dst in
@@ -146,6 +274,9 @@ final class FriendCanvas {
         }
         guard let image=makeImage(out) else { return false }
         self.image=image
+        mask=bitmap.mask
+        if let previous { remember(step,out,previous,bitmap) }
+        previous=repeating ? out:nil
         pose=p
         facingLeft=left
         revision &+= 1

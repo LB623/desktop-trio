@@ -157,6 +157,9 @@ final class FriendStage:SKScene {
     private let body=SKSpriteNode()
     private let shadow=SKSpriteNode()
     private var current:Frames.Tile?
+    // Several gestures start on the idle drawing. Retain it only after
+    // it was actually shown, and only on the active SpriteKit projection.
+    private var opening:Frames.Tile?
     private(set) var canvas:FriendCanvas?
     private var displayed = -1
     private var left:Bool
@@ -237,10 +240,11 @@ final class FriendStage:SKScene {
     @discardableResult func chooseCanvas(_ shadows:FriendShadows?,scale:CGFloat)->Bool {
         if let shadows,scale==2 {
             if canvas?.shadows === shadows { return true }
-            canvas=FriendCanvas(shadows)
+            canvas=FriendCanvas(shadows,book.frames)
             body.texture=nil
             shadow.texture=nil
             current=nil
+            opening=nil
             displayed = -1
             book.frames.discardTextures()
         } else {
@@ -274,6 +278,7 @@ final class FriendStage:SKScene {
         motion = .idle
         sample=0
         current=nil
+        opening=nil
         canvas?.clear()
         displayed = -1
         body.texture=nil
@@ -292,17 +297,20 @@ final class FriendStage:SKScene {
     private func draw() {
         let p=pose
         defer {
-            if sample+1<count,let bank=book.frames as? Frames,track[sample+1][0] != p[0] {
-                bank.prepare([track[sample+1][0]])
+            if sample+1<count,let bank=book.frames as? Frames {
+                let next=track[sample+1]
+                if next[0] != p[0] && canvas?.contains(next) != true { bank.prepare([next[0]]) }
             }
         }
         if let canvas {
-            if canvas.draw(book.frames,p,left) { return }
+            if canvas.draw(p,left,motion) { return }
             self.canvas=nil
         }
         if shadow.texture==nil { shadow.texture=Self.shade }
         if displayed != p[0] {
-            let picture=book.frames.tile(p[0])
+            let first=p[0]==book.clips[.idle]![0][0]
+            let picture=(first ? opening:nil) ?? book.frames.tile(p[0])
+            if first { opening=picture }
             body.texture=picture.texture
             body.size=picture.texture.size()
             current=picture
