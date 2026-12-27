@@ -2,7 +2,7 @@
 
 住在 Mac 桌面边上的像素小伙伴。你敲键盘，大力、阿溜和老焦掏出小键盘跟打。小满捧着一只萤火虫来串门。窗边还有垂耳兔奶糖和小海豹泡泡。卷角云羊绵绵和邮差蓝鹊啾啾，刚在这里开了间云朵邮局。
 
-[下载 Mac 版](https://github.com/LB623/desktop-trio/releases/latest) · [看 30 秒动作对照](https://github.com/LB623/desktop-trio/releases/download/v2.1/desktop-trio-light.mp4) · [看 36 秒换图演示](https://github.com/LB623/desktop-trio/releases/download/v2.0/desktop-trio-personal.mp4) · [看云朵邮局](https://github.com/LB623/desktop-trio/releases/download/v1.60/desktop-trio-post.mp4) · [看隔天回礼](https://github.com/LB623/desktop-trio/releases/download/v1.40/desktop-trio-gifts.mp4) · [看窗边朋友和小屏同步](https://github.com/LB623/desktop-trio/releases/download/v1.30/desktop-trio-preview.mp4) · [看 1.30 工友小剧场](https://github.com/LB623/desktop-trio/releases/download/v1.30/desktop-trio-workers.mp4) · [接一块小屏](#接一块小屏) · [从源码构建](#从源码构建) · [授权范围](#授权范围)
+[下载 Mac 版](https://github.com/LB623/desktop-trio/releases/latest) · [看 32 秒窗边小事](https://github.com/LB623/desktop-trio/releases/download/v2.2/desktop-trio-window.mp4) · [看 30 秒动作对照](https://github.com/LB623/desktop-trio/releases/download/v2.1/desktop-trio-light.mp4) · [看 36 秒换图演示](https://github.com/LB623/desktop-trio/releases/download/v2.0/desktop-trio-personal.mp4) · [看云朵邮局](https://github.com/LB623/desktop-trio/releases/download/v1.60/desktop-trio-post.mp4) · [看隔天回礼](https://github.com/LB623/desktop-trio/releases/download/v1.40/desktop-trio-gifts.mp4) · [看窗边朋友和小屏同步](https://github.com/LB623/desktop-trio/releases/download/v1.30/desktop-trio-preview.mp4) · [看 1.30 工友小剧场](https://github.com/LB623/desktop-trio/releases/download/v1.30/desktop-trio-workers.mp4) · [接一块小屏](#接一块小屏) · [从源码构建](#从源码构建) · [授权范围](#授权范围)
 
 [![大力、阿溜、老焦和小满与垂耳兔奶糖、小海豹泡泡站在窗台上](docs/cover.png)](https://github.com/LB623/desktop-trio/releases/download/v1.30/desktop-trio-preview.mp4)
 
@@ -10,7 +10,9 @@
 
 适用于 Apple Silicon 和 macOS 13 及以上。在发行页选择 `desktop-trio-版本号-macOS-arm64.zip`，解压后打开「底下那仨」。应用只做了本地签名，未经 Apple 公证，系统可能阻止直接打开。也可以在自己的 Mac 上从源码构建。
 
-2.1 完整 ZIP 为 **109.0 MiB**，解压后的文件合计 159.5 MiB。2.0 的两个数字分别是 789.4 和 917.3 MiB。内置角色、日夜装、拖拽过渡和离线工坊都在。首次使用无需联网补下载素材。已有的个人作品继续用原来的存档。
+2.2 完整 ZIP 为 **109.0 MiB**，解压后的文件合计 159.5 MiB。2.0 的两个数字分别是 789.4 和 917.3 MiB。内置角色、日夜装、拖拽过渡和离线工坊都在。首次使用无需联网补下载素材。已有的个人作品继续用原来的存档。
+
+只想留几位窗边朋友，可以先邀请伙伴，在「窗边朋友」选「只看小动物」，再退出重开。2.2 在 2× 显示器上直接提交原尺寸图像。恢复这种名单时，等你叫回工友才创建工友的独立场景和窗口。其他倍率沿用 SpriteKit。四位窗边朋友活动一分钟，同机离屏进程物理占用均值从 210.0 降至 81.4 MiB。实机窗口、系统合成、工友同场和送礼飞行时的占用不同，详见[测试范围](Mac/RELEASE.md#窗边角色的内存与画面)。
 
 菜单栏里找「那仨」。桌面版背景透明，窗台、屋顶、手势和字幕只出现在演示里。
 
@@ -26,9 +28,9 @@
 
 ### 只想先试一只
 
-[下载奶糖单角色版](https://github.com/LB623/desktop-trio/releases/download/v2.1/desktop-trio-2.1-bunny-macOS-arm64.zip) · [看 19 秒演示](https://github.com/LB623/desktop-trio/releases/download/v2.1/desktop-trio-bunny.mp4)
+[下载奶糖单角色版](https://github.com/LB623/desktop-trio/releases/download/v2.2/desktop-trio-2.2-bunny-macOS-arm64.zip) · [看 19 秒演示](https://github.com/LB623/desktop-trio/releases/download/v2.1/desktop-trio-bunny.mp4)
 
-2.1 奶糖体验版 ZIP 为 7.73 MiB。解压后打开「底下那仨·奶糖」，在菜单栏找「奶糖」。轻点打招呼，双击看草莓从一边耳朵跳到另一边。半空中把她拎走，刚落地再拎一次。菜单里可以打盹、暂停、放慢、开启鼠标穿透或收工。单角色版可离线玩，单独保存位置和设置，不包含工友、桌面联动和小屏连接。
+2.2 奶糖体验版 ZIP 为 7.75 MiB。解压后打开「底下那仨·奶糖」，在菜单栏找「奶糖」。轻点打招呼，双击看草莓从一边耳朵跳到另一边。半空中把她拎走，刚落地再拎一次。菜单里可以打盹、暂停、放慢、开启鼠标穿透或收工。单角色版可离线玩，单独保存位置和设置，不包含工友、桌面联动和小屏连接。
 
 ### 窗边朋友
 
@@ -105,7 +107,7 @@ bash Mac/fetch-resources.sh
 bash Mac/Player/build.sh
 ```
 
-第一条脚本在 `Mac/Art/.venv` 内安装绘制依赖，生成中间图集和压缩后的运行素材。第二条生成 `Mac/底下那仨.app`，不会启动应用。修改 Swift 后只需重跑最后一条命令。日常构建优先节省绘制和压缩时间。想生成 2.1 的小体积版本，从干净目录用 `bash Mac/fetch-resources.sh --release` 代替第一条构建命令。首次另取固定版本的 Skia 开发文件和静态库，详见[发布与增量更新](Mac/RELEASE.md)。
+第一条脚本在 `Mac/Art/.venv` 内安装绘制依赖，生成中间图集和压缩后的运行素材。第二条生成 `Mac/底下那仨.app`，不会启动应用。修改 Swift 后只需重跑最后一条命令。日常构建优先节省绘制和压缩时间。想生成 2.2 的小体积版本，从干净目录用 `bash Mac/fetch-resources.sh --release` 代替第一条构建命令。首次另取固定版本的 Skia 开发文件和静态库，详见[发布与增量更新](Mac/RELEASE.md)。
 
 在已经生成素材的仓库里，也可以[独立构建一只窗边朋友](Mac/RELEASE.md#单角色体验版)。
 
@@ -120,6 +122,7 @@ bash Mac/Player/build.sh
 - `bash Mac/Tests/post.sh` 离屏重放 25 秒寄信、回信、拎起和四位伙伴独立活动。另备 1.50 仓库中的 ESP32 源码目录，运行 `bash Mac/Tests/post-check.sh /path/to/1.50/ESP32` 验证旧固件兼容与轮显。
 - 构建 Mac 版后运行 `bash Mac/Tests/palm.sh`，核对手、萤火虫、小屏和模拟灯的时序。运行 `bash Mac/Tests/palm-film.sh` 生成主片和中断原片，需要绘图环境与 FFmpeg。
 - [Keepsakes.swift](Mac/Player/Keepsakes.swift) 按角色标识配对，出手和接触点从 [keepsakes.py](Mac/Art/keepsakes.py) 生成。运行 `bash Mac/Tests/gifts.sh` 离屏复现送礼、中断与模拟次日重逢。测试只使用内存中的记录和模拟日期。
+- [FriendCanvas.swift](Mac/Player/FriendCanvas.swift) 合成 2× 角色、阴影和镜像。[FriendPlane.swift](Mac/Player/FriendPlane.swift) 提交透明图层。用[离屏复验](Mac/RELEASE.md#窗边角色的内存与画面)比较原画面、切换倍率、动作中断、触控和模拟小屏。
 - [Friends.swift](Mac/Player/Friends.swift) 管理小动物动作和中断。[FriendWindows.swift](Mac/Player/FriendWindows.swift) 管理窗口、菜单和位置。构建好应用后，运行 `bash Mac/Tests/friends.sh --check` 核对名单、点击、拖拽和小屏。激活绘图环境、安装 FFmpeg 后，去掉 `--check` 可生成 66 秒双画面对照片。
 - 在完整仓库内运行 `bash ESP32/Tests/soak.sh 60`，用私有虚拟串口跑一分钟，核对 Mac 连接、固件主循环和模拟显存。省略时长会跑 61 分钟。将上一条完整对照片测试打印的输出目录作为参数传给 `bash ESP32/Tests/friend-film.sh`，可复现放大的小屏片段。测试不打开实体串口。
 - [Mac/Pocket](Mac/Pocket) 和 [ESP32](ESP32) 分别负责动作投影和小屏绘制。在 Mac 上运行 `bash ESP32/Tests/check.sh` 可用模拟总线和虚拟串口测试。构建好 Mac 版后，激活绘图环境并安装 FFmpeg，运行 `bash Mac/Tests/pocket.sh` 可离屏对照两边的画面。这些测试不连接实体板。

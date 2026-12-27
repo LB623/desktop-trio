@@ -2,9 +2,9 @@
 
 主仓库保留程序、绘制脚本、测试和封面。安装包、完整图集和离屏验收原片留在 Git 之外。发布用 [GitHub Releases](https://github.com/LB623/desktop-trio/releases)。以下命令在仓库根目录执行。
 
-2.1 的 Mac 包沿用 2.0 的工坊和固件。工坊位于 `Mac/Studio/Studio.html`。构建时随 Mac 应用签名。独立附件 `desktop-trio-studio.zip` 收录同一 HTML、工坊说明、LICENSE、ARTWORK.md 和两份经核对的原创示例 `sprig.trio` 与 `tuque.trio`。个人项目和原图不进入仓库或安装包。离屏验收方法见[验证说明](../README.md#看代码和验证)。
+2.2 的 Mac 包沿用 2.0 的工坊和固件。工坊位于 `Mac/Studio/Studio.html`。构建时随 Mac 应用签名。独立附件 `desktop-trio-studio.zip` 收录同一 HTML、工坊说明、LICENSE、ARTWORK.md 和两份经核对的原创示例 `sprig.trio` 与 `tuque.trio`。个人项目和原图不进入仓库或安装包。离屏验收方法见[验证说明](../README.md#看代码和验证)。
 
-首页为每支演示固定对应的发行版本。2.1 用 `desktop-trio-light.mp4` 和 `desktop-trio-bunny.mp4`。2.0 的换图演示用 `desktop-trio-personal.mp4`。1.60 的云朵邮局用 `desktop-trio-post.mp4`。1.50 的掌心萤火用 `desktop-trio-palm.mp4`。1.40 的隔天回礼用 `desktop-trio-gifts.mp4`。其余三支基础演示沿用 1.30 附件。窗边朋友与小屏对照片用 `desktop-trio-preview.mp4`，工友小剧场用 `desktop-trio-workers.mp4`，小屏放大演示用 `desktop-trio-lcd.mp4`。发布前按[验证说明](../README.md#看代码和验证)重放，确认影片与当前程序一致，再核对附件名和校验值。
+首页为每支演示固定对应的发行版本。2.2 用 `desktop-trio-window.mp4`。独立奶糖预览与上版逐字节相同，沿用 2.1 的附件。2.1 用 `desktop-trio-light.mp4` 和 `desktop-trio-bunny.mp4`。2.0 的换图演示用 `desktop-trio-personal.mp4`。1.60 的云朵邮局用 `desktop-trio-post.mp4`。1.50 的掌心萤火用 `desktop-trio-palm.mp4`。1.40 的隔天回礼用 `desktop-trio-gifts.mp4`。其余三支基础演示沿用 1.30 附件。窗边朋友与小屏对照片用 `desktop-trio-preview.mp4`，工友小剧场用 `desktop-trio-workers.mp4`，小屏放大演示用 `desktop-trio-lcd.mp4`。发布前按[验证说明](../README.md#看代码和验证)重放，确认影片与当前程序一致，再核对附件名和校验值。
 
 ## 用补丁升级
 
@@ -42,6 +42,8 @@ python3.11 Mac/package.py
 bash Mac/Ink/build.sh
 Mac/Art/.venv/bin/python Mac/Art/pictures.py Mac/Art/Generated Mac/Packed
 Mac/Art/.venv/bin/python Mac/Art/icon.py Mac/Packed/AppIcon.icns
+xcrun swiftc -O -parse-as-library Mac/Tests/ShadowCalibration.swift -o Mac/.build/shadow-calibration
+Mac/.build/shadow-calibration Mac/Packed/Friends/shadow.bits
 bash Mac/Player/build.sh Mac/Packed
 bash Mac/Tests/banks.sh
 ```
@@ -79,6 +81,31 @@ v5 只复用同一角色、同一色表和相同两套造型的 v4 整页。三�
 1.30 的 v6 只用于成对造型的 `Pickup` 过渡。常用的前三个相邻颜色编号各占两位，第四种值表示另读一个原始编号。每四个像素按低位在前放进一个字节，最后不足四个时高位补零。扩展颜色和原始 RGBA 例外仍按原顺序保存。共享页只能引用同为 v6 的直接来源。播放器继续读取 v1 至 v5 和原始图库。
 
 首次切换压缩格式会改动大量文件，通常直接发完整包更合适。以后只改程序时，保留相同的绘制环境、图集和打包方式，补丁就能复用旧版大部分内容。
+
+## 窗边角色的内存与画面
+
+2.2 在 2× 屏幕用 160×204 的预乘 BGRA 图层显示一位窗边朋友。动作时钟、锚点、命中和名单仍来自同一个场景。构建时用离屏 SpriteKit 测出脚底阴影恰好落在像素边界时的取样，`Friends/shadow.bits` 共 2,408 字节。校准缺失、校验失败、图层不匹配或倍率不是 2× 时使用 SpriteKit，回到 2× 后重新选择画布。不要将换屏的离屏复验当成真机跨屏测试。
+
+从仓库根目录执行以下命令。样例取自 2.0 工坊包。删去最后的 `--full` 可以只测窗边场景，`--compare` 只校验画面。程序不会打开窗口或读写用户偏好。
+
+```sh
+bash Mac/Tests/viewport-check.sh Mac/底下那仨.app /path/to/sprig.trio /path/to/tuque.trio --full
+```
+
+脚本先验证阴影表、两种朝向、动作中断、倍率回退、点击和小屏。每组再按原渲染、新渲染、新渲染、原渲染的顺序启动四个独立进程。每次运行 60 秒场景、20 次离场重返、30 秒继续待机和 5 秒暂停。用场景时间统计，不包含 AppKit 窗口或系统合成。原渲染等待 GPU 完成，新渲染提交同版图层。`--full` 增加工友资源和故事校验、菜单图及每六帧一次的模拟小屏数据。暂停段只量绘制开销。单角色版另跑 `Tests/solo.sh`，不含工友和小屏。
+
+发行复验还用上一版源码、对应应用内的资源交替运行。四位窗边朋友同场第 60 秒，2.1 与 2.2 的 `phys_footprint` 均值分别为 210.0 和 81.4 MiB，RSS 分别为 128.0 和 115.15 MiB。两版各两轮均未超过每帧 16.67 毫秒。这组只测重新启动后单独显示窗边朋友，保留工友、切换过工友、飞行礼物或真实屏幕刷新可能有额外开销。
+
+### 复现 2.2 演示
+
+在 `Mac` 目录分别运行下面的邮局和工坊脚本。将两项打印的过程目录绝对路径分别赋给 `post` 和 `studio` 后再合成。保留 60 帧原速，最后校验每一帧的模拟小屏。
+
+```sh
+source Art/.venv/bin/activate
+bash Tests/post.sh
+bash Tests/studio.sh /path/to/studio-samples
+python -B Tests/windowPreview.py "$post" "$studio" "$studio/window.mp4"
+```
 
 ## 复现 2.1 演示
 
