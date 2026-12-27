@@ -2,9 +2,9 @@
 
 主仓库保留程序、绘制脚本、测试和封面。安装包、完整图集和离屏验收原片留在 Git 之外。发布用 [GitHub Releases](https://github.com/LB623/desktop-trio/releases)。以下命令在仓库根目录执行。
 
-2.2 的 Mac 包沿用 2.0 的工坊和固件。工坊位于 `Mac/Studio/Studio.html`。构建时随 Mac 应用签名。独立附件 `desktop-trio-studio.zip` 收录同一 HTML、工坊说明、LICENSE、ARTWORK.md 和两份经核对的原创示例 `sprig.trio` 与 `tuque.trio`。个人项目和原图不进入仓库或安装包。离屏验收方法见[验证说明](../README.md#看代码和验证)。
+2.3 的 Mac 包沿用 2.0 的工坊和固件。工坊位于 `Mac/Studio/Studio.html`。构建时随 Mac 应用签名。独立附件 `desktop-trio-studio.zip` 收录同一 HTML、工坊说明、LICENSE、ARTWORK.md 和两份经核对的原创示例 `sprig.trio` 与 `tuque.trio`。个人项目和原图不进入仓库或安装包。离屏验收方法见[验证说明](../README.md#看代码和验证)。
 
-首页为每支演示固定对应的发行版本。2.2 用 `desktop-trio-window.mp4`。独立奶糖预览与上版逐字节相同，沿用 2.1 的附件。2.1 用 `desktop-trio-light.mp4` 和 `desktop-trio-bunny.mp4`。2.0 的换图演示用 `desktop-trio-personal.mp4`。1.60 的云朵邮局用 `desktop-trio-post.mp4`。1.50 的掌心萤火用 `desktop-trio-palm.mp4`。1.40 的隔天回礼用 `desktop-trio-gifts.mp4`。其余三支基础演示沿用 1.30 附件。窗边朋友与小屏对照片用 `desktop-trio-preview.mp4`，工友小剧场用 `desktop-trio-workers.mp4`，小屏放大演示用 `desktop-trio-lcd.mp4`。发布前按[验证说明](../README.md#看代码和验证)重放，确认影片与当前程序一致，再核对附件名和校验值。
+首页为每支演示固定对应的发行版本。2.3 用 `desktop-trio-shift.mp4`。2.2 用 `desktop-trio-window.mp4`。独立奶糖预览与上版逐字节相同，沿用 2.1 的附件。2.1 用 `desktop-trio-light.mp4` 和 `desktop-trio-bunny.mp4`。2.0 的换图演示用 `desktop-trio-personal.mp4`。1.60 的云朵邮局用 `desktop-trio-post.mp4`。1.50 的掌心萤火用 `desktop-trio-palm.mp4`。1.40 的隔天回礼用 `desktop-trio-gifts.mp4`。其余三支基础演示沿用 1.30 附件。窗边朋友与小屏对照片用 `desktop-trio-preview.mp4`，工友小剧场用 `desktop-trio-workers.mp4`，小屏放大演示用 `desktop-trio-lcd.mp4`。发布前按[验证说明](../README.md#看代码和验证)重放，确认影片与当前程序一致，再核对附件名和校验值。
 
 ## 用补丁升级
 
@@ -44,6 +44,8 @@ Mac/Art/.venv/bin/python Mac/Art/pictures.py Mac/Art/Generated Mac/Packed
 Mac/Art/.venv/bin/python Mac/Art/icon.py Mac/Packed/AppIcon.icns
 xcrun swiftc -O -parse-as-library Mac/Tests/ShadowCalibration.swift -o Mac/.build/shadow-calibration
 Mac/.build/shadow-calibration Mac/Packed/Friends/shadow.bits
+xcrun swiftc -O -parse-as-library Mac/Tests/Surface.swift Mac/Tests/ActorCalibration.swift -o Mac/.build/actor-calibration
+Mac/.build/actor-calibration Mac/Packed/SceneSampling.bin
 bash Mac/Player/build.sh Mac/Packed
 bash Mac/Tests/banks.sh
 ```
@@ -81,6 +83,40 @@ v5 只复用同一角色、同一色表和相同两套造型的 v4 整页。三�
 1.30 的 v6 只用于成对造型的 `Pickup` 过渡。常用的前三个相邻颜色编号各占两位，第四种值表示另读一个原始编号。每四个像素按低位在前放进一个字节，最后不足四个时高位补零。扩展颜色和原始 RGBA 例外仍按原顺序保存。共享页只能引用同为 v6 的直接来源。播放器继续读取 v1 至 v5 和原始图库。
 
 首次切换压缩格式会改动大量文件，通常直接发完整包更合适。以后只改程序时，保留相同的绘制环境、图集和打包方式，补丁就能复用旧版大部分内容。
+
+## 工友图层与回放
+
+2.3 在 2× 屏幕上按场景原有的层级、方向、透明度和位置合成工友。角色、道具、命中和小屏投影继续使用同一份状态。没有画面变化时不再交图。一次换装涉及多人时，先并行准备各人的目标姿态，再在同一拍应用。暂停时也可以换装。拎起或换手打断剧情后，松手仍按当下的动作接回。
+
+`SceneSampling.bin` 存放梦泡和呼噜缩放时处在像素边界的采样位置。用上方两条校准命令从色块生成，表中不含角色图像。校准不可用时，睡醒仍由 SpriteKit 绘制。屏幕倍率不符、未收录的缩放、星标、键盘回声、掌心灯和特殊效果也会回到原渲染。回切前先检查状态，等新画面准备好再换。
+
+窗边朋友只缓存当前待机或睡眠循环的相邻帧差分和点击掩码。每个活跃画布的可回收压缩块最多 2.5 MiB，索引和前帧另计。前后姿态或方向不符、容量不足、内容被回收时直接按原图重画。缓存不写盘，离场时释放。
+
+从仓库根目录执行。测试只用离屏场景和内存中的模拟屏。
+
+```sh
+bash Mac/Tests/work-meter.sh
+bash Mac/Tests/cache-tour.sh --planes
+bash Mac/Tests/work-film.sh
+```
+
+第一项分别测单人、围桌三人、四人独立活动、围桌加小满和两位窗边朋友、四位工友加四位窗边朋友。在第 35 秒为独立工友点播，再每隔 28 秒加演，让两版表演时刻对齐。自然首次表演和睡眠仍由场景触发。每秒和操作时取样原始画面，每六帧计入一份模拟小屏数据。第二项连续跑两轮，记录原始 BGRA、命中和协议摘要。在 `--planes` 后依次附上 Player 目录、应用目录和旧版过程目录，就会逐帧比对。第三项将同一时刻的透明图层逐像素对照 SpriteKit，配合虚拟 I²C 总线重建 36 秒预览，解码核对每一帧的屏幕点阵。需要 FFmpeg 和绘图环境。
+
+对比另一版时，给第一个脚本追加对应的 Player 和已构建应用目录。场景时间按 60 帧推进，旧渲染等 GPU 完成，新图层等内容提交。画面取样在单帧计时之外，进程累计 CPU 时间包括检查开销。两种测量均不包含桌面窗口和系统最终合成。
+
+2.2 和 2.3 交替按旧、新、新、旧执行，每轮启一个新进程。第 60 秒内存单位为 MiB，P95 取前 60 秒，单位毫秒，跳过冷启动。每版列两轮的均值。
+
+| 工友和窗边朋友 | 物理占用 2.2 → 2.3 | RSS 2.2 → 2.3 | P95 2.2 → 2.3 |
+| --- | ---: | ---: | ---: |
+| 单个工友 | 198.25 → 92.05 | 120.01 → 130.41 | 3.04 → 2.97 |
+| 围桌三人 | 211.98 → 111.79 | 127.56 → 143.79 | 4.27 → 3.82 |
+| 分开的四位工友 | 224.85 → 138.67 | 148.00 → 180.99 | 3.36 → 3.33 |
+| 围桌、小满和两位朋友 | 237.58 → 136.88 | 153.72 → 177.10 | 4.90 → 4.35 |
+| 分开的四位工友和四位朋友 | 240.33 → 148.21 | 166.41 → 203.38 | 4.15 → 3.42 |
+
+物理占用取 macOS 的 `phys_footprint`。八人场景的图形内存记账项从 130.70 降到 0.08 MiB，RSS 仍然上升。继续让窗边朋友离开、重返 20 次，再活动 30 秒，2.3 的物理占用为 153.08 MiB。两轮各自峰值取平均是 160.50 MiB。五组活动期间都没有超过 16.67 毫秒的帧。八人场景首帧包括启动，平均耗时 647.89 毫秒。定位、切换显示器倍率和带特效的回退另验画面，未计入此表。
+
+只留窗边朋友的专项没有加载工友缩放表。缓存省下循环绘制的时间，也可能占用更多内存。两位窗边朋友活动 60 秒，累计 CPU 时间从 8.56 降到 1.17 秒，物理占用从 76.64 增到 79.91 MiB。四位窗边朋友的物理占用接近持平，RSS 从 116.50 增到 126.87 MiB。
 
 ## 窗边角色的内存与画面
 
