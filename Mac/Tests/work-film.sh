@@ -2,6 +2,10 @@
 # WorkPlane vs. the same updated SKRenderer, then the production LCD driver
 # with the virtual I²C bus. No serial transport, desktop or pointer events.
 set -euo pipefail
+if [[ $# -gt 1 || ( $# == 1 && "${1-}" != "--teahouse" ) ]]; then
+    echo 'Usage: bash Tests/work-film.sh [--teahouse]' >&2
+    exit 2
+fi
 cd "$(dirname "$0")/.."
 export PYTHONDONTWRITEBYTECODE=1
 app="$PWD/底下那仨.app"
@@ -20,7 +24,7 @@ done
 src+=(Pocket/{PocketWire,PocketScene}.swift)
 shasum -a 256 "$app/Contents/MacOS/VisitLive" "$TRIO_INK_LIBRARY" "${src[@]}" \
     "${cxx[@]}" "$firmware"/include/*.h "$firmware"/src/*.inc "$firmware"/Tests/VirtualBus.h \
-    Tests/{Surface,WorkFilm,CrewChecks,CrewFilm,PocketChecks,PocketFilm}.swift Tests/{deskpreview,station,lightPreview,workPreview}.py >"$out/inputs.sha256"
+    Tests/{Surface,WorkFilm,CrewChecks,CrewFilm,PocketChecks,PocketFilm}.swift Tests/{deskpreview,station,teahouse,lightPreview,workPreview}.py >"$out/inputs.sha256"
 clang++ -std=c++11 -Wall -Wextra -Werror -pedantic -O2 -I"$firmware/include" "${cxx[@]}" -o "$out/ram"
 swiftc -swift-version 5 -O -j 1 -whole-module-optimization -enable-testing -module-name Trio \
     -emit-module -emit-module-path "$out/Trio.swiftmodule" -c -parse-as-library "${src[@]}" -o "$out/Trio.o"
@@ -44,5 +48,5 @@ for name in Crew Pocket; do
             -threads 2 -c:v ffv1 -level 3 -pix_fmt bgra "$dest/$video" || { cat "$dest/film.log"; exit 1; }
     "$out/ram" "$dest/display.csv" ${mode[@]+"${mode[@]}"} <"$dest/packets.txt" >"$dest/display.bin"
 done
-Art/.venv/bin/python -B Tests/workPreview.py "$out/Crew" "$out/Pocket" "$out/preview.mp4" | tee "$out/preview.log"
+Art/.venv/bin/python -B Tests/workPreview.py "$out/Crew" "$out/Pocket" "$out/preview.mp4" "$@" | tee "$out/preview.log"
 shasum -a 256 -c "$out/inputs.sha256" >"$out/verified.log"

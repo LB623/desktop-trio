@@ -1,4 +1,4 @@
-"""Waiting for a cable car. Read the two native-size layers and the LCD controller RAM."""
+"""Offscreen workers, native-size planes and LCD controller RAM."""
 import csv
 import hashlib
 from pathlib import Path
@@ -9,6 +9,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from station import station
+from teahouse import teahouse
 from lightPreview import face, simulator, take, SIZE
 
 
@@ -23,7 +24,7 @@ def overlay(frame, raw):
     frame.paste(Image.fromarray(np.minimum(rgb,255).astype('u1')),rect)
 
 
-def preview(crew,pocket,output):
+def preview(crew,pocket,output,tea=False):
     app=Path('底下那仨.app/Contents/MacOS/VisitLive')
     for directory in (crew,pocket):
         with (directory/'inputs.sha256').open() as manifest:
@@ -46,6 +47,18 @@ def preview(crew,pocket,output):
         (crew,'drag',14,180,'帽檐上的星星','拎起小满，半空中换两次衣服。'),
         (crew,'doze',20,444,'再眯一会儿','趁大伙儿睡着换身衣服，醒来接着打牌。'),
     ]
+    scene,sky,heading,frames=station,(0,0,1,1,2,2),'2.5     ·     雪山缆车站',2100
+    if tea:
+        scene,sky,heading,frames=teahouse,(0,0,1,1,2),'2.7     ·     河畔茶楼',2640
+        assert any(row['take']=='hatch' and row['event']=='change' for row in ledgers[pocket])
+        assert any(row['take']=='tailor' and row['night']=='1111' for row in ledgers[crew])
+        clips=[
+            (pocket,'cards',0,480,'嘘，有人来了','牌先收起来。再悄悄探头，看看人走了没。'),
+            (crew,'tailor',0,300,'桌边换班','从阿溜开始，一个接一个换上夜班装。'),
+            (pocket,'away',0,900,'等大力回来','阿溜打着哈欠，老焦还在四处张望。'),
+            (pocket,'hatch',0,510,'谁的帽子里有蛋？','模拟按键点播，再按一下，把蛋交给阿溜。'),
+            (crew,'doze',16,450,'再来一局','老焦眯了一会儿，醒来发现大家都换了衣服。'),
+        ]
     total=sum(clip[3] for clip in clips)
     colours=np.array([[207,226,166],[23,39,47]],dtype='u1')
     expected=[]
@@ -61,13 +74,13 @@ def preview(crew,pocket,output):
             print(chapter,len(expected),action,start,length,flush=True)
             for i,raw in enumerate(take(movie,start,length)):
                 frame=Image.new('RGB',(1280,720),'#171f36')
-                frame.paste(station((0,0,1,1,2,2)[chapter-1],len(expected)))
+                frame.paste(scene(sky[chapter-1],len(expected)))
                 overlay(frame,raw)
                 d=ImageDraw.Draw(frame)
                 gold='#ffd480'
                 d.rectangle((0,552,1279,555),'#465571')
                 d.rectangle((0,552,(len(expected)+1)*1280//total,555),gold)
-                d.text((45,590),f'底下那仨   /   2.5     ·     雪山缆车站     {chapter:02}   /   06',
+                d.text((45,590),f'底下那仨   /   {heading}     {chapter:02}   /   {len(clips):02}',
                        font=face(20),anchor='lm',fill=gold)
                 d.text((43,635),title,font=face(38),anchor='lm',fill='#fff5df')
                 d.text((45,686),line,font=face(22),anchor='lm',fill='#d9deef')
@@ -80,7 +93,7 @@ def preview(crew,pocket,output):
                 sink.stdin.write(frame.tobytes())
         sink.stdin.close()
         assert sink.wait()==0
-    assert len(expected)==total==2100
+    assert len(expected)==total==frames
     panel=subprocess.check_output(['ffmpeg','-nostdin','-v','error','-xerror','-i',output,'-vf',
         'crop=512:128:722:573:exact=1,scale=128:32:flags=neighbor','-pix_fmt','gray','-f','rawvideo','-'])
     assert np.array_equal(np.frombuffer(panel,dtype='u1').reshape(-1,32,128)<112,np.stack(expected))
@@ -88,4 +101,4 @@ def preview(crew,pocket,output):
 
 
 if __name__=='__main__':
-    preview(*map(Path,sys.argv[1:]))
+    preview(*map(Path,sys.argv[1:4]),tea=sys.argv[4:]==['--teahouse'])
