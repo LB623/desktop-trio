@@ -9,7 +9,7 @@ import Metal
         let res=URL(fileURLWithPath:CommandLine.arguments[1])
         let out=URL(fileURLWithPath:CommandLine.arguments[2])
         let cast=try Cast(resources:res)
-        let books=try FriendBook.load(res)
+        let books=try FriendBook.load(res).filter { ["bunny","seal"].contains($0.id) }
         if CommandLine.arguments.last=="--check" {
             try checkFriends(cast,books,out)
             return

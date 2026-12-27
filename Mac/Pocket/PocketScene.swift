@@ -8,11 +8,27 @@ struct PocketScene {
     private var lastSolo:String?
     private var lastFriend:String?
     private weak var keeper:Stage?
+    private let pages=CompanionPages()
+    private final class CompanionPages {
+        private var roster=[UInt8]()
+        private var elapsed=0.0
+        private var previous:Double?
+        func reset() { roster=[];previous=nil;elapsed=0 }
+        func current(_ actors:[Pocket.Actor],now:Double,holding:Bool)->Int {
+            let ids=actors.map(\.id)
+            if roster != ids { reset();roster=ids }
+            if let previous,!holding,!actors.allSatisfy(\.paused) {
+                elapsed+=max(0,now-previous)
+            }
+            previous=now
+            return Int(elapsed/8)
+        }
+    }
 
     init(_ cast:Cast) {
         roster=cast.actors
-        // 254 and 255 are reserved for the two window companions.
-        ids=Dictionary(uniqueKeysWithValues:cast.actors.prefix(253).enumerated().map {
+        // Keep the top four IDs for window companions on legacy displays.
+        ids=Dictionary(uniqueKeysWithValues:cast.actors.prefix(251).enumerated().map {
             ($0.element.actorID,UInt8($0.offset+1))
         })
     }
@@ -51,7 +67,7 @@ struct PocketScene {
         lastSolo=next.actor.actorID
     }
 
-    func disconnect() { keeper?.stopLight() }
+    func disconnect() { keeper?.stopLight();pages.reset() }
 
     private func actor(_ a:ActorPackage)->Pocket.Actor? {
         guard let id=ids[a.actorID] else { return nil }
@@ -129,8 +145,8 @@ struct PocketScene {
         var a:Pocket.Actor
         let profile=s.book.gift
         switch profile?.projection ?? s.book.id {
-        case "bunny": a=Pocket.Actor(id:profile?.wireID ?? 254,role:.bunny)
-        case "seal": a=Pocket.Actor(id:profile?.wireID ?? 255,role:.seal)
+        case "puff","bunny": a=Pocket.Actor(id:profile?.wireID ?? 254,role:.bunny)
+        case "pip","seal": a=Pocket.Actor(id:profile?.wireID ?? 255,role:.seal)
         default: return nil
         }
         a.left=s.facingLeft
@@ -341,7 +357,7 @@ struct PocketScene {
 
     // In a crowd the carrier gets a smaller parcel. Turning to the opposite
     // handle never swaps two other actors' seats.
-    private func soloCrate(_ stage:Stage,_ s:inout Pocket.Show) {
+    private func soloCrate(_ stage:Stage,_ s:inout Pocket.Show,visitors:Int) {
         let others=s.actors.count-1
         guard let carrier=s.actors.firstIndex(where:{ $0.id==ids[stage.actor.actorID] }) else { return }
         let left=s.actors[carrier].left
@@ -359,7 +375,10 @@ struct PocketScene {
         for i in s.actors.indices {
             let from=s.actors[i].x
             let first=compact ? 43:70, last=compact ? 118:114
-            let to=i==carrier ? mark : others==1 ? 92 : first+place*(last-first)/(others-1)
+            var to=i==carrier ? mark : others==1 ? 92 : first+place*(last-first)/(others-1)
+            if compact && visitors>=3 && i != carrier {
+                to = i>=s.actors.count-visitors ? from : 42+place*18
+            }
             s.actors[i].x=from+Int((Double(to-from)*t*t*(3-2*t)).rounded())
             if i != carrier { place+=1 }
         }
@@ -401,21 +420,49 @@ struct PocketScene {
     }
 
     func snapshot(table:Theatre?,solos:[Stage],visits:Visits?=nil,friends:[FriendStage]=[],
-                  stopped:Bool=false,light:Pocket.LightInput?=nil)->Pocket.Show {
+                  stopped:Bool=false,light:Pocket.LightInput?=nil,pageTime:Double?=nil)->Pocket.Show {
         if let keeper,let palm=keeper.palm {
             if !stopped,table==nil,let light,solos.prefix(Pocket.capacity).contains(where:{$0===keeper}) {
                 if !keeper.playbackPaused { palm.sense(light.canSense && light.covered) }
             } else { disconnect() }
         }
-        if stopped { return Pocket.Show(hidden:true) }
+        if stopped { pages.reset();return Pocket.Show(hidden:true) }
         var s=Pocket.Show()
         let cast=table==nil ? [] : Theatre.company
         let extra=solos.filter { !cast.contains($0.actor.characterID) }.prefix(Pocket.capacity-cast.count)
-        let guests=friends.compactMap(visitor).prefix(Pocket.capacity-cast.count-extra.count)
+        let room=Pocket.capacity-cast.count-extra.count
+        var guests=friends.compactMap(visitor)
+        // Desktop positions can differ from invitation order. Keep both
+        // partners together, looking inward, until the handoff finishes.
+        let pair=friends.filter(\.exchanging).compactMap(visitor).sorted { !$0.left && $1.left }
+        if room>0 && guests.count>room {
+            // A moving page must not move the endpoints of a flight.
+            let count=(guests.count+room-1)/room
+            let index=pages.current(guests,now:pageTime ?? ProcessInfo.processInfo.systemUptime,
+                                    holding:pair.count==2)
+            if pair.count==2 && room>=2 {
+                guests=pair+guests.filter { $0.id != pair[0].id && $0.id != pair[1].id }.prefix(room-2)
+            } else {
+                let start=min((index%count)*room,guests.count-room)
+                guests=Array(guests[start..<(start+room)])
+            }
+        } else {
+            pages.reset()
+            if room==0 { guests=[] }
+            else if pair.count==2,let slot=guests.firstIndex(where:{ $0.id==pair[0].id || $0.id==pair[1].id }) {
+                guests.removeAll { $0.id==pair[0].id || $0.id==pair[1].id }
+                guests.insert(contentsOf:pair,at:min(slot,guests.count))
+            }
+        }
         let n=cast.count+extra.count+guests.count
         if n==0 { return Pocket.Show(hidden:true) }
         let gap=min(34,120/n)
         func slot(_ i:Int)->Int {
+            let crew=cast.count+extra.count
+            if guests.count>=3 && crew>0 && i>=crew {
+                if crew==1 { return 52+(i-1)*(66/(n-2)) }
+                if n==6 { return 118-18*(n-1-i) }
+            }
             if n==6 { return [10,31,52,79,99,118][i] }
             // Leave clear pixels past the last card in the foreman's hand.
             let margin=n==5 && table != nil && i>=3 ? 3:0
@@ -445,7 +492,7 @@ struct PocketScene {
                 lantern(visits,solos,&s)
             } else if let visits { flight(visits,solos,&s) }
             if s.prop == .none,let carrier=extra.first(where:{ $0.actor.hasCrate && $0.boxOpacity>0 }) {
-                soloCrate(carrier,&s)
+                soloCrate(carrier,&s,visitors:guests.count)
             }
         }
         // The original protocol has one prop slot. A table, a crate or a

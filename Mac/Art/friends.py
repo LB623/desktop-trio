@@ -10,13 +10,15 @@ from archive import Bank, dump, res
 
 # A different rig lives in each module. Only the performance clock, baseline
 # and the transitions that the player can request are shared.
-friends = {'bunny': '垂耳兔', 'seal': '小海豹'}
+friends = {'bunny': '垂耳兔', 'seal': '小海豹', 'puff': '卷角云羊', 'pip': '邮差蓝鹊'}
+# The courier's stable ID must not shadow Python's package installer.
+art = {'pip': 'magpie'}
 frames = dict(idle=180, look=72, tap=60, trick=216, carry=72, land=36, doze=48, sleep=180, wake=48)
 root = res / 'Friends'
 
 
 def render(key):
-    animal = importlib.import_module(key)
+    animal = importlib.import_module(art.get(key, key))
     assert animal.ID == key
     bank = Bank(root/key)
 

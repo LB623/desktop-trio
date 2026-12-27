@@ -92,6 +92,12 @@ struct FriendRoster:Equatable {
         if !selected.insert(id).inserted { selected.remove(id) }
         if selected.isEmpty { only=false }
     }
+    mutating func invite(_ group:[String]) {
+        let members=Set(ids).intersection(group)
+        guard !members.isEmpty else { return }
+        selected=members
+        only=true
+    }
     mutating func showAll() { selected=Set(ids) }
     mutating func focus(_ id:String) {
         guard ids.contains(id) else { return }
@@ -146,6 +152,11 @@ final class FriendStage:SKScene {
     var ambient=true
     var pointerEnabled=true
     var facingLeft:Bool { left }
+    func face(left:Bool) {
+        guard readyForGift else { return }
+        self.left=left
+        cast.xScale=left ? -1:1
+    }
     var dragging:Bool { held }
     var count:Int { track.count }
     private var track:[[Int]] { motion == .lift ? raising:book.clips[motion]! }

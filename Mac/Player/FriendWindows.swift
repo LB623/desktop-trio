@@ -25,7 +25,7 @@ private final class FriendPanel:NSPanel {
         self.phase=phase
         let prefs=UserDefaults.standard
         placement=Placement(saved:prefs.array(forKey:"Friends.anchor."+book.id) as? [Double])
-        scene=FriendStage(book,left:phase%2 != 0)
+        scene=FriendStage(book,left:prefs.object(forKey:"Friends.left."+book.id) as? Bool ?? (phase%2 != 0))
         scene.ambient = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         scene.slow=prefs.bool(forKey:"Friends.slow."+book.id)
         scene.pointerEnabled = !prefs.bool(forKey:"Friends.pass."+book.id)
@@ -199,7 +199,7 @@ private final class FriendPanel:NSPanel {
     var neighbors:()->[CGRect] = { [] }
     var workersChanged:()->Void = {}
     private enum Action {
-        case join,only,trick,nap,slow,pause,through,place,all,workers,dismiss,sit,preview,automatic
+        case world(String),join,only,trick,nap,slow,pause,through,place,all,workers,dismiss,sit,preview,automatic
     }
 
     init(_ root:URL,solo:FriendBook?=nil) {
@@ -311,8 +311,8 @@ private final class FriendPanel:NSPanel {
         let area=Placement.playArea(screen.visibleFrame)
         let ready=visitors.filter { $0.scene.readyForGift }
         guard let left=ready.first(where:{ l in
-            !l.scene.facingLeft && ready.contains { $0.scene.facingLeft && $0.scene.slow==l.scene.slow }
-        }),let right=ready.first(where:{ $0.scene.facingLeft && $0.scene.slow==left.scene.slow }) else { return nil }
+            ready.contains { $0 !== l && $0.scene.slow==l.scene.slow }
+        }),let right=ready.first(where:{ $0 !== left && $0.scene.slow==left.scene.slow }) else { return nil }
         let busy=neighbors()+visitors.filter { $0 !== left && $0 !== right }.compactMap(\.occupied)
         let xs=stride(from:area.minX+4,through:area.maxX-228,by:24).sorted { abs($0+112-area.midX)<abs($1+112-area.midX) }
         for y in stride(from:area.minY+2,through:area.maxY-102,by:106) {
@@ -323,6 +323,14 @@ private final class FriendPanel:NSPanel {
             }
         }
         return nil
+    }
+    private func sitTogether() {
+        guard let (left,right,spot,area)=arrangement() else { return }
+        for (i,pet) in [left,right].enumerated() {
+            pet.scene.face(left:i==1)
+            prefs.set(pet.scene.facingLeft,forKey:"Friends.left."+pet.scene.book.id)
+            pet.sit(at:CGPoint(x:spot.x+CGFloat(i*144),y:spot.y),in:area)
+        }
     }
     func suspend(_ stop:Bool) { suspended=stop;apply() }
     func makeRoom() {
@@ -359,6 +367,15 @@ private final class FriendPanel:NSPanel {
             button.target=self
             button.state=tick ? .on:.off
             button.representedObject=(action,pet)
+        }
+        if !individual {
+            let worlds=Set(visitors.compactMap { $0.scene.book.gift?.world })
+            for world in worlds.sorted() {
+                let members=visitors.filter { $0.scene.book.gift?.world==world }
+                let ids=Set(members.map { $0.scene.book.id })
+                add(menu,"只看"+world,.world(world),nil,only && roster.selected==ids)
+            }
+            if !worlds.isEmpty { menu.addItem(.separator()) }
         }
         for pet in visitors {
             let s=pet.scene,b=s.book
@@ -411,11 +428,9 @@ private final class FriendPanel:NSPanel {
             prefs.set(automatic,forKey:"Friends.quiet")
             if !automatic { gifts.cancel() }
             refreshGifts()
-        case .sit:
-            if let (left,right,spot,area)=arrangement() {
-                left.sit(at:spot,in:area)
-                right.sit(at:CGPoint(x:spot.x+144,y:spot.y),in:area)
-            }
+        case .world(let title):
+            roster.invite(visitors.filter { $0.scene.book.gift?.world==title }.map { $0.scene.book.id })
+        case .sit: sitTogether()
         case .preview:
             if gifts.start(seats,day:Keepsakes.day(),preview:true) { refreshGifts() }
         case .all: roster.showAll()
@@ -446,5 +461,6 @@ private final class FriendPanel:NSPanel {
             apply()
             workersChanged()
         }
+        if case .world = action { sitTogether() }
     }
 }

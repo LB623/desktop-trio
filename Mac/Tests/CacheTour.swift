@@ -123,7 +123,7 @@ private enum Group { case single, table, solo, visit }
         child=people.last!
         let origins=[38,197,355,512]
         actors=zip(people,origins).map { VisitActor(stage:$0.0,origin:CGPoint(x:$0.1,y:14)) }
-        let pets=try FriendBook.load(root).map { FriendStage($0,left:$0.id=="seal") }
+        let pets=try FriendBook.load(root).filter { ["bunny","seal"].contains($0.id) }.map { FriendStage($0,left:$0.id=="seal") }
         require(pets.count==2,"tour guests")
         guests=pets
         workers=people.map { View($0,device) }

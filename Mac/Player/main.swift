@@ -692,7 +692,11 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
         link.submenu=settings
         projection=PocketScene(cast)
         let display=PocketMenu(snapshot:{ [weak self] in
-            guard let self,!self.rest.friendsStopped,self.play != nil else { return Pocket.Show(hidden:true) }
+            guard let self else { return Pocket.Show(hidden:true) }
+            guard !self.rest.friendsStopped,self.play != nil else {
+                self.projection.disconnect()
+                return Pocket.Show(hidden:true)
+            }
             return self.projection.snapshot(table:self.solo || self.friends.only ? nil : self.play,
                 solos:self.friends.only ? [] : self.players.filter(\.active).map(\.stage),
                 visits:self.friends.only ? nil : self.visits,friends:self.friends.active,light:self.pocket?.light)

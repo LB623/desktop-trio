@@ -3,7 +3,8 @@ import SpriteKit
 // A socket belongs to an outfit. A memory belongs to the two stable IDs.
 struct GiftProfile:Decodable {
     let gift,projection:String
-    let greeting:Bool?
+    let greeting,directional:Bool?
+    let world:String?
     let wireID:UInt8
     let frame:Int
     let origin:[Int]
@@ -28,6 +29,7 @@ struct GiftProfile:Decodable {
 struct GiftFlight {
     let from,to:UInt8
     let gift:String
+    let left:Bool
     let progress:Double
     let center:CGPoint
     let scale:CGFloat
@@ -105,12 +107,15 @@ final class Keepsakes {
             if active.contains(where:{ $0.stage.sleeping }) { return "等伙伴醒来" }
             return "等伙伴忙完"
         }
+        if arrange {
+            return ready.contains { a in ready.contains { b in a.id != b.id && a.stage.slow==b.stage.slow } }
+                ? nil:"请把两位调到同一速度"
+        }
         let pairs=ready.filter { !$0.stage.facingLeft }.flatMap { l in
             ready.filter { $0.stage.facingLeft }.map { (l,$0) }
         }
         if pairs.isEmpty { return "需要朝向相反的伙伴" }
         if !pairs.contains(where:{ $0.0.stage.slow==$0.1.stage.slow }) { return "请把两位调到同一速度" }
-        if arrange { return nil }
         let order=seats.sorted { $0.origin.x<$1.origin.x }
         return zip(order,order.dropFirst()).contains(where:fits) ? nil:"请先让两只坐到一起"
     }
@@ -171,7 +176,7 @@ final class Keepsakes {
         let x=start.x+(end.x-start.x)*t
         let arc=min(78,34+abs(end.x-start.x)*0.17)
         let y=start.y+(end.y+5*scale-start.y)*t+4*t*(1-t)*arc
-        a.flight=GiftFlight(from:send.wireID,to:receive.wireID,gift:send.gift,progress:t,
+        a.flight=GiftFlight(from:send.wireID,to:receive.wireID,gift:send.gift,left:a.facingLeft && send.directional==true,progress:t,
                             center:CGPoint(x:(x*2).rounded()/2,y:(y*2).rounded()/2),scale:scale)
         if age==66 && !v.preview {
             history[v.key]=Receipt(sender:v.sender.id,receiver:v.receiver.id,day:day,returned:v.reply)
@@ -195,6 +200,7 @@ final class GiftStage:SKScene {
     func place(_ gift:GiftFlight)->CGPoint {
         let width=(24*gift.scale).rounded()
         icon.size=CGSize(width:width,height:width)
+        icon.xScale=gift.left ? -1:1
         return CGPoint(x:gift.center.x-8,y:gift.center.y-8)
     }
 }
