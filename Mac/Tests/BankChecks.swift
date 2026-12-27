@@ -1,4 +1,5 @@
 import Foundation
+import zlib
 
 // Compare every texel (including invisible RGB) and every packed hit bit
 // through the shipping decoder. No window or event source is needed.
@@ -121,11 +122,69 @@ import Foundation
         print("PASS v5 shared and local colours, masks, order, \(cases.count) invalid or replaced banks")
     }
 
+    static func checkSharedMasks(_ root:URL) throws {
+        let n=256*204/8
+        var base=Data(repeating:0,count:n)
+        base[7]=5; base[n-1]=234
+        func marker(_ data:Data)->Data {
+            var r=Data("HITR".utf8)
+            let crc=data.withUnsafeBytes { crc32(0,$0.bindMemory(to:UInt8.self).baseAddress!,UInt32($0.count)) }
+            for word in [UInt32(n),UInt32(data.count),UInt32(crc)] {
+                withUnsafeBytes(of:word.littleEndian) { r.append(contentsOf:$0) }
+            }
+            return r
+        }
+        // A marker cannot redirect into an arbitrary directory or a second marker.
+        let ref=marker(base)
+        for mode in 0...11 {
+            let dir=root.appendingPathComponent("mask-\(mode)/Skins")
+            let day=dir.appendingPathComponent("classic/hit.bin")
+            let night=dir.appendingPathComponent(mode==6 ? "other/hit.bin":"night/hit.bin")
+            for f in [day,night] {
+                try FileManager.default.createDirectory(at:f.deletingLastPathComponent(),withIntermediateDirectories:true)
+            }
+            var stored=ref,blob=base
+            switch mode {
+            case 1...4: stored[(mode-1)*4]^=1
+            case 5: blob[7]^=1
+            case 7: stored.removeLast()
+            case 8: blob=ref;stored=marker(blob)
+            case 9: blob.removeLast();stored=marker(blob)
+            case 10: blob[8]^=2; stored=marker(blob)
+            default: break
+            }
+            if mode != 11 { try blob.write(to:day) }
+            try stored.write(to:night)
+            if mode==0 || mode==10 {
+                let first=try HitMap(day,count:n)
+                let map=try HitMap(night,count:n,matching:first)
+                let standalone=try HitMap(night,count:n)
+                precondition(map.elementsEqual(blob) && standalone.elementsEqual(blob))
+                precondition((try? HitMap(night,count:2*n))==nil)
+            } else { precondition((try? HitMap(night,count:n))==nil) }
+        }
+        print("PASS local and paired masks, length, damaged source, missing classic and forbidden chains")
+    }
+
     static func main() throws {
+        if CommandLine.arguments[1]=="--masks" {
+            let base=URL(fileURLWithPath:CommandLine.arguments[2]),release=URL(fileURLWithPath:CommandLine.arguments[3])
+            var bits=0,files=0
+            for name in try FileManager.default.subpathsOfDirectory(atPath:base.path) where name.hasSuffix("/hit.bin") {
+                let source=try Data(contentsOf:base.appendingPathComponent(name),options:.alwaysMapped)
+                let data=try HitMap(release.appendingPathComponent(name),count:source.count)
+                precondition(data.elementsEqual(source))
+                files+=1;bits+=source.count*8
+            }
+            precondition(files>0)
+            print("PASS",files,"maps",bits,"bits")
+            return
+        }
         if CommandLine.arguments[1]=="--cache" {
             try checkCache(URL(fileURLWithPath:CommandLine.arguments[2]))
             let root=URL(fileURLWithPath:CommandLine.arguments[2])
             try checkShared(root)
+            try checkSharedMasks(root)
             for skin in ["dali","night"] {
                 let bank=try Frames(root.appendingPathComponent("v6/Toys/\(skin)/Pickup"))
                 let dark=skin=="night"

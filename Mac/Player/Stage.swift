@@ -254,7 +254,7 @@ final class Stage: SKScene, SKViewDelegate {
     // selections, including changes that must wait for release, stay in wear.
     func prepareWear(_ skinID:String) {
         guard skinID != skin.skinID,!toy.recovering,let next=actor.skin(skinID) else { return }
-        if toy.playing { toy.prepareWear(next) }
+        if toy.playing { toy.prepareWear(next);return }
         next.atlas.frames.prepareFrame(state.index)
     }
 
@@ -293,9 +293,10 @@ final class Stage: SKScene, SKViewDelegate {
             worker.position.x=clip.x[index]
             displayed=index
         }
-        // A pickup has its own silhouettes. Keep moving the anchors and
-        // hit coordinates, but only upload a worker pose when needed again.
-        if needsWorkerTexture && !toy.recovering {
+        // The pickup and performance layers replace the whole body.
+        // Advance their anchors as usual and resolve the actual outfit
+        // when visible, even if the pose number itself has not changed.
+        if needsWorkerTexture && !worker.isHidden {
             worker.texture=skin.atlas.frames[index]
             needsWorkerTexture=false
         }

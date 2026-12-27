@@ -16,7 +16,6 @@ struct Piece: Decodable, Hashable {
 private struct Tracks {
     let bank:Frames
     let clips:[String:[[Piece]]]
-    let opening:[Int:Frames.Tile]
     init(_ dir:URL, _ key:String, _ copies:ToyTrackCache, role who:String, linked:Bool=false, hatch:Bool=false) throws {
         let path=dir.appendingPathComponent(key)
         bank=try Frames(path)
@@ -38,13 +37,6 @@ private struct Tracks {
                   track.allSatisfy({$0.allSatisfy {available.contains($0.id)}})
             else { throw CocoaError(.fileReadCorruptFile) }
         }
-        // The hand-off and the first cart pose land on the same tick. Keep
-        // their opening layers available after eviction of the previous act.
-        var poses=[Int:Frames.Tile]()
-        if !hatch,let first=clips[linked ? "cart":"open"]?.first {
-            for piece in first { poses[piece.id]=bank.tile(piece.id) }
-        }
-        opening=poses
     }
 }
 
@@ -207,7 +199,7 @@ final class Theatre: SKScene {
         let clip=book.clips[hatch ? hatchParent : animation]!
         let items=clip[i]
         if prepare {
-            book.bank.prepare(items.map(\.id).filter { book.opening[$0]==nil })
+            book.bank.prepare(items.map(\.id))
             return
         }
         if animation != "park" { trace[who]=(hatch ? "hatch-"+hatchParent : animation)+":\(i)" }
@@ -218,7 +210,7 @@ final class Theatre: SKScene {
                 (fromErrand && clock.beat == .open)) { continue }
             if p.name.hasPrefix("bonus_") && !clock.bonus || p.name.hasPrefix("normal_") && clock.bonus { continue }
             let person = Self.company.first { p.name.hasPrefix($0) || p.name=="prop_"+$0+"Helmet" }
-            let tile=book.opening[p.id] ?? book.bank.tile(p.id)
+            let tile=book.bank.tile(p.id)
             if p.name==who {
                 let center:CGFloat=who=="dali" ? 61 : who=="aliu" ? 153 : 245
                 let raised=animation=="ride" || linked ? max(0,3-CGFloat(p.y)/2) : 0
@@ -502,6 +494,9 @@ final class Theatre: SKScene {
 
     private func drawPose(resuming:Bool=false) {
         for sprite in sprites.values { sprite.isHidden=true }
+        defer {
+            for sprite in sprites.values where sprite.isHidden && sprite.texture != nil { sprite.texture=nil }
+        }
         stack.removeAll(keepingCapacity:true)
         trace.removeAll(keepingCapacity:true)
         signals.removeAll(keepingCapacity:true)
@@ -522,6 +517,7 @@ final class Theatre: SKScene {
             point=CGPoint(x:-500,y:-500)
             // A hand-off frame covers the display cycle before AppKit swaps
             // the shared panel for independent ones.
+            for id in Self.company { play(id,"open",0,prepare:true) }
             for id in Self.company { play(id,"open",0) }
             return
         default:
@@ -536,7 +532,9 @@ final class Theatre: SKScene {
                     play(who,reverse ? "open" : clock.beat.rawValue,reverse ? 31-f : clock.pose(for:who),prepare:prepare)
                 }
             }
-            if resuming { table(true) }
+            // The first frame may use a different bank. Resolve its layers
+            // together on entry instead of pinning every outfit at launch.
+            if resuming || f==0 { table(true) }
             table(false)
         }
         if events.parked && [.open,.deal,.caught,.work,.peek,.resume,.fold,.close].contains(clock.beat) {

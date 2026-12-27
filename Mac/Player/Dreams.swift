@@ -9,21 +9,21 @@ final class ToyTrackCache {
         let bytes=try Data(contentsOf:folder.appendingPathComponent("tracks.json"),options:.mappedIfSafe)
         if let tracks=cache[bytes] { return tracks }
         let decoder=JSONDecoder()
-        // Visits often author one sequence for both variants. Only strip
-        // this exact wrapper around two byte-identical arrays. Other key
-        // orders, whitespace or added fields use the full dictionary decoder.
-        let prefix=Data("{\"ordinary\":".utf8),join=Data(",\"encore\":".utf8)
-        let length=bytes.count-prefix.count-join.count-1
-        let middle=prefix.count+length/2
-        let tracks:[String:T]
-        if length>0,length%2==0,bytes.starts(with:prefix),bytes.last==UInt8(ascii:"}"),
-           bytes[middle...].starts(with:join),
-           bytes[prefix.count..<middle]==bytes[middle+join.count..<(bytes.count-1)] {
-            let both=try decoder.decode(T.self,from:bytes[prefix.count..<middle])
-            tracks=["ordinary":both,"encore":both]
-        } else {
-            tracks=try decoder.decode([String:T].self,from:bytes)
+        // Decode the two runs in turn so JSONDecoder's temporary index
+        // never spans both. The same run can still serve both variants.
+        // Noncanonical order, extra fields or a nested separator fall back
+        // to decoding the complete dictionary with the original schema.
+        func pair()->[String:T]? {
+            let prefix=Data("{\"ordinary\":".utf8),join=Data(",\"encore\":".utf8)
+            guard bytes.starts(with:prefix),bytes.last==UInt8(ascii:"}"),
+                  let split=bytes.range(of:join) else { return nil }
+            let first=bytes[prefix.count..<split.lowerBound],second=bytes[split.upperBound..<(bytes.count-1)]
+            guard let a=try? decoder.decode(T.self,from:first) else { return nil }
+            if first==second { return ["ordinary":a,"encore":a] }
+            guard let b=try? decoder.decode(T.self,from:second) else { return nil }
+            return ["ordinary":a,"encore":b]
         }
+        let tracks=try pair() ?? decoder.decode([String:T].self,from:bytes)
         cache[bytes]=tracks
         return tracks
     }
@@ -247,6 +247,7 @@ final class SoloToy:SKNode {
         moment=nil
         book=nil
         solid.removeAll()
+        for node in layers.values { node.texture=nil }
         isHidden=true
     }
     private func replacement(_ skin:Skin)->ToyBook? {
@@ -305,6 +306,9 @@ final class SoloToy:SKNode {
                 solid.append((p,mask))
             }
         }
+        // Node names are reusable. An old offstage prop need not keep its
+        // image alive after the shared texture cache has evicted it.
+        for node in layers.values where node.isHidden && node.texture != nil { node.texture=nil }
     }
     private func contains(_ x:Int,_ y:Int)->Bool {
         solid.contains { $0.mask.contains(x-$0.piece.x,y-$0.piece.y) }

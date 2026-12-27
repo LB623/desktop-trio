@@ -324,7 +324,13 @@ def inventory(original,release):
     for path in sorted(source):
         if path.name=='hit.bin':
             master=(original/path).read_bytes()
-            assert hit_map((release/path).read_bytes(),len(master))==master,path
+            data=(release/path).read_bytes()
+            if len(data)==16 and data.startswith(b'HITR'):
+                assert path.parts[-3:]==('Skins','night','hit.bin')
+                _,length,n,crc=struct.unpack('<4sIII',data)
+                data=(release/path.parents[1]/'classic'/'hit.bin').read_bytes()
+                assert length==len(master) and len(data)==n>16 and zlib.crc32(data)==crc
+            assert hit_map(data,len(master))==master,path
             base_bytes+=len(master)
     print('PASS asset inventory',len(actual),'files,',base_bytes,'base mask bytes')
 

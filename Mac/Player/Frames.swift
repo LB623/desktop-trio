@@ -74,6 +74,16 @@ final class Frames {
             guard row.isAtEnd else { throw CocoaError(.fileReadCorruptFile) }
         }
     }
+    // Reserve the exact row count instead of keeping the spare capacity
+    // of a growing array in every costume and gesture bank.
+    private struct Directory:Decodable {
+        var rows=[Block]()
+        init(from decoder:Decoder) throws {
+            var list=try decoder.unkeyedContainer()
+            rows.reserveCapacity(list.count ?? 0)
+            while !list.isAtEnd { rows.append(try list.decode(Block.self)) }
+        }
+    }
     private let index:[Block]
     private let pages:[[Int]]
     private let palette:[UInt32]
@@ -140,33 +150,60 @@ final class Frames {
         queue.maxConcurrentOperationCount=4
         return queue
     }()
-    private static let prepared:NSCache<NSObject,Preparation> = {
-        let queue=NSCache<NSObject,Preparation>()
-        queue.totalCostLimit=2*1024*1024
-        queue.countLimit=12
-        return queue
-    }()
+    // Hold the next requested pose until it is replaced or falls out of
+    // the budget. A cost-based NSCache can evict the just-submitted job
+    // while retaining larger, inactive scenes. Workers keep only weak
+    // references until they start, so eviction also cancels queued work.
+    private static let preparationLock=NSLock()
+    private static var prepared=[(key:NSObject,job:Preparation,cost:Int)]()
+    private static func preparation(for key:NSObject)->Preparation? {
+        preparationLock.lock()
+        defer { preparationLock.unlock() }
+        guard let i=prepared.lastIndex(where:{ $0.key === key }) else { return nil }
+        if i != prepared.count-1 {
+            let entry=prepared.remove(at:i)
+            prepared.append(entry)
+        }
+        return prepared.last?.job
+    }
+    private static func replacePreparation(_ key:NSObject,with job:Preparation?=nil,cost:Int=0) {
+        preparationLock.lock()
+        defer { preparationLock.unlock() }
+        if let i=prepared.lastIndex(where:{ $0.key === key }) { prepared.remove(at:i) }
+        let limit=2*1024*1024
+        guard let job,cost<=limit else { return }
+        var bytes=cost
+        for entry in prepared { bytes+=entry.cost }
+        while prepared.count>=12 || bytes>limit {
+            bytes-=prepared.removeFirst().cost
+        }
+        prepared.append((key,job,cost))
+    }
     func prepare(_ ids:[Int]) {
         guard drawings,!ids.isEmpty else { return }
         let cached=Self.recent.object(forKey:bankKey)
-        let previous=Self.prepared.object(forKey:bankKey)
+        let previous=Self.preparation(for:bankKey)
         var cost=0,layers=[Layer]()
         for id in ids where cached?.object(forKey:NSNumber(value:id))==nil {
             let block=index[id], size=4*block.width*block.height
-            if cost+size>512*1024 { continue }
+            if cost+size>512*1024 || layers.contains(where:{ $0.id==id }) { continue }
             cost+=size
             layers.append(previous?.layers.first(where:{ $0.id==id }) ?? Layer(id))
         }
-        if layers.isEmpty || layers.elementsEqual(previous?.layers ?? [],by:{ $0 === $1 }) { return }
+        if layers.isEmpty {
+            if previous != nil { Self.replacePreparation(bankKey) }
+            return
+        }
+        if layers.elementsEqual(previous?.layers ?? [],by:{ $0 === $1 }) { return }
         let job=Preparation(layers)
-        Self.prepared.setObject(job,forKey:bankKey,cost:cost)
+        Self.replacePreparation(bankKey,with:job,cost:cost)
         Self.painters.addOperation { [weak self, weak job] in
             guard let self,let job else { return }
             for layer in job.layers { _=layer.resolve(self) }
         }
     }
     private func preparedPixels(_ id:Int)->Data? {
-        if drawings,let job=Self.prepared.object(forKey:bankKey),
+        if drawings,let job=Self.preparation(for:bankKey),
            let layer=job.layers.first(where:{ $0.id==id }) { return layer.resolve(self) }
         return pixels(id)
     }
@@ -174,16 +211,16 @@ final class Frames {
     private func textures()->Tiles {
         if let tiles=Self.recent.object(forKey:bankKey) { return tiles }
         let tiles=Tiles()
-        // A standing worker uses 256×204×4 bytes. Three complete poses
+        // A standing worker uses 256×204×4 bytes. Two complete poses
         // fit, with room for the masks of smaller foreground layers.
-        tiles.totalCostLimit=768*1024
+        tiles.totalCostLimit=512*1024
         Self.recent.setObject(tiles,forKey:bankKey)
         return tiles
     }
 
     func discardTextures() {
         Self.recent.removeObject(forKey:bankKey)
-        Self.prepared.removeObject(forKey:bankKey)
+        Self.replacePreparation(bankKey)
         lastDrawn = -1
     }
     deinit { discardTextures() }
@@ -473,7 +510,7 @@ final class Frames {
     init(_ folder: URL, count: Int? = nil) throws {
         layered=count==nil
         let decoder=JSONDecoder()
-        let blocks=try decoder.decode([Block].self,from:Data(contentsOf:folder.appendingPathComponent("index.json")))
+        let blocks=try decoder.decode(Directory.self,from:Data(contentsOf:folder.appendingPathComponent("index.json"))).rows
         let header=folder.appendingPathComponent("pages.json")
         let sheet=FileManager.default.fileExists(atPath:header.path)
             ? try decoder.decode(Sheet.self,from:Data(contentsOf:header)):nil
@@ -780,9 +817,31 @@ struct HitMap:RandomAccessCollection {
     private let data:Data
     private let dictionary:Int
 
-    init(_ file:URL,count:Int) throws {
-        let bytes=try Data(contentsOf:file,options:.alwaysMapped)
+    init(_ file:URL,count:Int,matching other:HitMap?=nil) throws {
         guard count>0,count%(256*204/8)==0 else { throw CocoaError(.fileReadCorruptFile) }
+        var bytes=try Data(contentsOf:file,options:.alwaysMapped)
+        if bytes.count==16,bytes.starts(with:"HITR".utf8) {
+            let folder=file.deletingLastPathComponent()
+            let skins=folder.deletingLastPathComponent()
+            guard folder.lastPathComponent=="night",skins.lastPathComponent=="Skins",
+                  file.lastPathComponent=="hit.bin" else { throw CocoaError(.fileReadCorruptFile) }
+            let base=try Data(contentsOf:skins.appendingPathComponent("classic/hit.bin"),options:.alwaysMapped)
+            let valid=bytes.withUnsafeBytes { raw in
+                func word(_ i:Int)->UInt32 { UInt32(littleEndian:raw.loadUnaligned(fromByteOffset:i,as:UInt32.self)) }
+                guard word(4)==count,word(8)==base.count,base.count>16,base.count<=count else { return false }
+                return base.withUnsafeBytes {
+                    crc32(0,$0.bindMemory(to:UInt8.self).baseAddress!,UInt32($0.count))==word(12)
+                }
+            }
+            guard valid else { throw CocoaError(.fileReadCorruptFile) }
+            if let other,other.endIndex==count,other.data==base {
+                data=other.data
+                dictionary=other.dictionary
+                endIndex=count
+                return
+            }
+            bytes=base
+        }
         data=bytes
         endIndex=count
         if bytes.count==count {

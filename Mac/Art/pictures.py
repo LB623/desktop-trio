@@ -31,6 +31,21 @@ def pack_masks(data):
     return struct.pack('<4sIII',b'HIT1',len(data),len(rows),zlib.crc32(payload))+payload
 
 
+def write_masks(source,target):
+    # A costume may share the mask only if every source bit agrees.
+    # The marker has no filename. It can only point to its own classic cut.
+    for f in sorted(source.rglob('hit.bin')):
+        path=f.relative_to(source)
+        data=f.read_bytes()
+        payload=None
+        if path.parts[-3:]==('Skins','night','hit.bin'):
+            base=path.parents[1]/'classic'/'hit.bin'
+            if (target/base).is_file() and (source/base).read_bytes()==data:
+                blob=(target/base).read_bytes()
+                payload=struct.pack('<4sIII',b'HITR',len(data),len(blob),zlib.crc32(blob))
+        (target/path).write_bytes(payload or pack_masks(data))
+
+
 class Painter:
     def __init__(self,library):
         raster=ctypes.CDLL(str(library)).TrioRaster
@@ -153,8 +168,7 @@ def encode(source,target,library):
     shutil.copytree(source,target,dirs_exist_ok=True,
                     ignore=shutil.ignore_patterns('poses.bin','index.json','pictures.bin','pictures.json','hit.bin',
                                                   '.packed','.DS_Store'))
-    for f in source.rglob('hit.bin'):
-        (target/f.relative_to(source)).write_bytes(pack_masks(f.read_bytes()))
+    write_masks(source,target)
     with ProcessPoolExecutor(max_workers=min(6,os.cpu_count() or 1)) as pool:
         list(pool.map(pack,jobs(source,target,library)))
 

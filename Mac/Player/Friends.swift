@@ -23,7 +23,30 @@ struct FriendBook {
     let portrait:[UInt8]?
     let frames:FriendTiles
     let clips:[FriendMove:[[Int]]]
-    let lifts:[FriendMove:[[[Int]]]]
+    // Store the six fields inline for every possible pickup. Only the
+    // transition actually selected by a drag needs arrays for display.
+    struct LiftStep:Decodable {
+        private let tile:Int
+        private let x,y,foot,radius,shadow:UInt8
+        var pose:[Int] { [tile,Int(x),Int(y),Int(foot),Int(radius),Int(shadow)] }
+
+        init(_ p:[Int]) {
+            tile=p[0]
+            x=UInt8(p[1]); y=UInt8(p[2]); foot=UInt8(p[3])
+            radius=UInt8(p[4]); shadow=UInt8(p[5])
+        }
+        init(from decoder:Decoder) throws {
+            var row=try decoder.unkeyedContainer()
+            tile=try row.decode(Int.self)
+            x=try row.decode(UInt8.self)
+            y=try row.decode(UInt8.self)
+            foot=try row.decode(UInt8.self)
+            radius=try row.decode(UInt8.self)
+            shadow=try row.decode(UInt8.self)
+            guard row.isAtEnd else { throw CocoaError(.fileReadCorruptFile) }
+        }
+    }
+    let lifts:[FriendMove:[[LiftStep]]]
 
     var menuImage:CGImage {
         let id=clips[.idle]![0][0]
@@ -40,7 +63,7 @@ struct FriendBook {
         portrait=Array(file.portrait)
         frames=atlas
         gift=nil
-        var poses=[FriendMove:[[Int]]](),paths=[FriendMove:[[[Int]]]]()
+        var poses=[FriendMove:[[Int]]](),paths=[FriendMove:[[LiftStep]]]()
         for move in FriendMove.allCases where move != .lift {
             let cells=file.clips[move.rawValue]!
             let clip=cells.enumerated().map { n,tile ->[Int] in
@@ -56,7 +79,7 @@ struct FriendBook {
                     var p=row
                     if n>0 { p[0]=n==11 ? file.clips["carry"]![0]:atlas.count+row[0]*10+n-1 }
                     p[5]=max(0,row[5]*(9-n)/9)
-                    return p
+                    return LiftStep(p)
                 }
             }
         }
@@ -66,7 +89,7 @@ struct FriendBook {
     private struct Tracks:Decodable {
         let name,species,trick:String
         let clips:[String:[[Int]]]
-        let lifts:[String:[[[Int]]]]
+        let lifts:[String:[[LiftStep]]]
     }
 
     static func names(_ root:URL) throws ->[String] {
@@ -92,14 +115,14 @@ struct FriendBook {
             atlas.fits(p[0],width:160-p[1],height:204-p[2]) &&
             (0...160).contains(p[3]) && p[4]>0 && p[4]<=min(p[3],160-p[3]) && (0...255).contains(p[5])
         }
-        var poses=[FriendMove:[[Int]]](),paths=[FriendMove:[[[Int]]]]()
+        var poses=[FriendMove:[[Int]]](),paths=[FriendMove:[[LiftStep]]]()
         for motion in FriendMove.allCases where motion != .lift {
             guard let clip=book.clips[motion.rawValue],!clip.isEmpty,clip.allSatisfy(valid)
             else { throw CocoaError(.fileReadCorruptFile) }
             poses[motion]=clip
             if motion == .carry { continue }
             guard let rows=book.lifts[motion.rawValue],rows.count==clip.count,
-                  rows.allSatisfy({ !$0.isEmpty && $0.allSatisfy(valid) })
+                  rows.allSatisfy({ !$0.isEmpty && $0.allSatisfy {valid($0.pose)} })
             else { throw CocoaError(.fileReadCorruptFile) }
             paths[motion]=rows
         }
@@ -353,7 +376,7 @@ final class FriendStage:SKScene {
         held=true
         sleeping=false
         if motion == .lift || motion == .carry { return }
-        raising=book.lifts[motion]![sample]
+        raising=book.lifts[motion]![sample].map(\.pose)
         begin(.lift)
         draw()
     }

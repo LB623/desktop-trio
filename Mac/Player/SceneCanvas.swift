@@ -242,20 +242,20 @@ final class SceneCanvas {
         }
         parts.sort { $0.depth<$1.depth }
         if image?.width==width && image?.height==height && previous==parts { return true }
-        var pixels=Data(count:width*height*4)
+        let sizeInBytes=width*height*4
+        guard let p=mmap(nil,sizeInBytes,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANON,-1,0),p != MAP_FAILED else { return false }
+        guard let provider=CGDataProvider(dataInfo:nil,data:p,size:sizeInBytes,releaseData:{ _,bytes,n in
+            munmap(UnsafeMutableRawPointer(mutating:bytes),n)
+        }) else { munmap(p,sizeInBytes);return false }
+        let dst=UnsafeMutableBufferPointer(start:p.bindMemory(to:UInt32.self,capacity:width*height),count:width*height)
         var next=[ObjectIdentifier:Bitmap]()
-        let okay=pixels.withUnsafeMutableBytes { bytes -> Bool in
-            let dst=bytes.bindMemory(to:UInt32.self)
-            for part in parts {
-                let key=ObjectIdentifier(part.texture)
-                guard let bitmap=next[key] ?? active[key] ?? Bitmap(part.texture) else { return false }
-                next[key]=bitmap
-                paint(part,bitmap,dst,width,height)
-            }
-            return true
+        for part in parts {
+            let key=ObjectIdentifier(part.texture)
+            guard let bitmap=next[key] ?? active[key] ?? Bitmap(part.texture) else { return false }
+            next[key]=bitmap
+            paint(part,bitmap,dst,width,height)
         }
-        guard okay,let provider=CGDataProvider(data:pixels as CFData),
-              let image=CGImage(width:width,height:height,bitsPerComponent:8,bitsPerPixel:32,bytesPerRow:width*4,
+        guard let image=CGImage(width:width,height:height,bitsPerComponent:8,bitsPerPixel:32,bytesPerRow:width*4,
                     space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:Self.format,provider:provider,decode:nil,
                     shouldInterpolate:false,intent:.defaultIntent) else { reason="image";return false }
         self.image=image

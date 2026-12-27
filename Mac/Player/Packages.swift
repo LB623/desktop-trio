@@ -94,7 +94,7 @@ final class Atlas {
                 else { throw CocoaError(.fileReadCorruptFile) }
             }
         }
-        masks=try HitMap(folder.appendingPathComponent("hit.bin"),count:c.w*c.h/8*c.x.count)
+        masks=try HitMap(folder.appendingPathComponent("hit.bin"),count:c.w*c.h/8*c.x.count,matching:other?.masks)
         clip=c
         if let other,other.anchors==joints { anchors=other.anchors }
         else { anchors=joints }
