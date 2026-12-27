@@ -45,6 +45,9 @@ enum ViewportMeter {
         // An animal-only launch still validates the worker stories and
         // keeps their settings and LCD projection. Don't charge these to Solo.
         let cast=full ? try Cast(resources:root):nil
+#if !PREVIOUS_SCENES && !TRIO_WORK_METER
+        if full { SceneCanvas.prepare(resources:root) }
+#endif
         let visits=full ? try Visits(resources:root):nil
         let table=try cast.map { try Theatre(resources:root,cast:$0) }
         let projector=cast.map { PocketScene($0) }

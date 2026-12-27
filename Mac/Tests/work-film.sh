@@ -20,7 +20,7 @@ done
 src+=(Pocket/{PocketWire,PocketScene}.swift)
 shasum -a 256 "$app/Contents/MacOS/VisitLive" "$TRIO_INK_LIBRARY" "${src[@]}" \
     "${cxx[@]}" "$firmware"/include/*.h "$firmware"/src/*.inc "$firmware"/Tests/VirtualBus.h \
-    Tests/{Surface,WorkFilm,CrewChecks,CrewFilm,PocketChecks,PocketFilm}.swift Tests/{deskpreview,lightPreview,workPreview}.py >"$out/inputs.sha256"
+    Tests/{Surface,WorkFilm,CrewChecks,CrewFilm,PocketChecks,PocketFilm}.swift Tests/{deskpreview,fairground,lightPreview,workPreview}.py >"$out/inputs.sha256"
 clang++ -std=c++11 -Wall -Wextra -Werror -pedantic -O2 -I"$firmware/include" "${cxx[@]}" -o "$out/ram"
 swiftc -swift-version 5 -O -j 1 -whole-module-optimization -enable-testing -module-name Trio \
     -emit-module -emit-module-path "$out/Trio.swiftmodule" -c -parse-as-library "${src[@]}" -o "$out/Trio.o"
