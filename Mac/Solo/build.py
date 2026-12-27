@@ -19,7 +19,8 @@ friends = args.resources/'Friends'
 if not re.fullmatch('[a-z]+', role) or role not in json.loads((friends/'list.json').read_bytes()):
     parser.error('请选择 Friends/list.json 中的角色')
 bank = friends/role
-assets = ['tracks.json', 'index.json', 'poses.bin', 'pages.json']
+index = 'index.bin' if (bank/'index.bin').is_file() else 'index.json'
+assets = ['tracks.json', index, 'poses.bin', 'pages.json']
 version = json.loads((bank/'pages.json').read_bytes())['version']
 if version == 4:
     assets.append('neighbors.bin')

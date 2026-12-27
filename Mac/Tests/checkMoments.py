@@ -1,6 +1,7 @@
 """Verify all shipped action, pickup and contact tracks without starting AppKit."""
 import hashlib,json
-from bank import reader
+from bank import read_index, reader
+from liftcheck import read_lift
 from pathlib import Path
 
 root=Path(__file__).resolve().parents[1]
@@ -12,7 +13,7 @@ def read(folder,name):
 
 def inspect(folder):
     unpack=reader(folder)
-    index=read(folder,'index')
+    index=read_index(folder)
     for i,(_,_,w,h) in sorted(enumerate(index),key=lambda item:item[1][0]):
         assert unpack(i).shape==(h,w,4)
     return index
@@ -34,9 +35,9 @@ for skin in sorted(folder.name for folder in (path/'Resources/Moments').iterdir(
                 assert hashlib.sha256(origin.read_bytes()).digest()==hashlib.sha256(f.read_bytes()).digest()
         timing=read(b,'timing')
         t=read(b,'tracks')
-        holds=read(b/'Pickup','tracks')
         bank=inspect(b)
         release=inspect(b/'Pickup')
+        holds=read_lift(b/'Pickup',len(release))
         sprites+=len(bank)+len(release)
         k=timing['branch']+1
         for d in [t,holds]:

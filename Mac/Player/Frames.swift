@@ -58,13 +58,19 @@ final class Frames {
     private let borrowed:Int
     // Read each four-integer index record into the same contiguous array.
     // A separate heap allocation per pose used to outlive every visit.
-    private struct Block:Decodable {
+    struct Block:Decodable {
         private let pageID,position:UInt32
         private let w,h:UInt16
         var page:Int { Int(pageID) }
         var offset:Int { Int(position) }
         var width:Int { Int(w) }
         var height:Int { Int(h) }
+        init(_ word:UInt64) {
+            pageID=UInt32(word>>40)
+            position=UInt32((word>>19)&0x1fffff)
+            w=UInt16((word>>9)&1023)
+            h=UInt16(word&511)
+        }
         init(from decoder:Decoder) throws {
             var row=try decoder.unkeyedContainer()
             pageID=try row.decode(UInt32.self)
@@ -74,17 +80,63 @@ final class Frames {
             guard row.isAtEnd else { throw CocoaError(.fileReadCorruptFile) }
         }
     }
-    // Reserve the exact row count instead of keeping the spare capacity
-    // of a growing array in every costume and gesture bank.
-    private struct Directory:Decodable {
-        var rows=[Block]()
+    // IDX1 keeps the six byte planes file-backed. Each pose is independently
+    // addressable, including a night pose sharing its page with another bank.
+    struct Directory:Decodable,RandomAccessCollection {
+        private let rows:[Block]
+        private let storage:Data?
+        var startIndex:Int { 0 }
+        let endIndex:Int
+        var packed:Bool { storage != nil }
+
+        subscript(i:Int)->Block {
+            guard let storage else { return rows[i] }
+            precondition(indices.contains(i))
+            return storage.withUnsafeBytes { raw in
+                let p=raw.baseAddress!.advanced(by:16+i).assumingMemoryBound(to:UInt8.self)
+                let low=UInt64(p[0]) | UInt64(p[endIndex])<<8
+                let mid=UInt64(p[2*endIndex]) | UInt64(p[3*endIndex])<<8
+                let high=UInt64(p[4*endIndex]) | UInt64(p[5*endIndex])<<8
+                return Block(low | mid<<16 | high<<32)
+            }
+        }
         init(from decoder:Decoder) throws {
             var list=try decoder.unkeyedContainer()
+            var rows=[Block]()
             rows.reserveCapacity(list.count ?? 0)
             while !list.isAtEnd { rows.append(try list.decode(Block.self)) }
+            self.rows=rows
+            endIndex=rows.count
+            storage=nil
+        }
+        init(_ folder:URL,metadata:Data?,version:Int?,pages:Int) throws {
+            let file=folder.appendingPathComponent("index.bin")
+            guard FileManager.default.fileExists(atPath:file.path) else {
+                let data=try Data(contentsOf:folder.appendingPathComponent("index.json"))
+                self=try JSONDecoder().decode(Self.self,from:data)
+                return
+            }
+            // A corrupt binary must not resurrect a stale JSON index.
+            let data=try Data(contentsOf:file,options:.alwaysMapped)
+            guard let metadata,version==7 || version==8,(1...256).contains(pages),
+                  data.count>=16,data.count<=UInt32.max,metadata.count<=UInt32.max,
+                  data.starts(with:"IDX1".utf8) else { throw CocoaError(.fileReadCorruptFile) }
+            endIndex=try data.withUnsafeBytes { raw in
+                func word(_ i:Int)->UInt32 {
+                    UInt32(littleEndian:raw.loadUnaligned(fromByteOffset:i,as:UInt32.self))
+                }
+                let count=Int(word(4))
+                guard count>0,16+6*count==data.count,
+                      metadata.withUnsafeBytes({ crc32(0,$0.bindMemory(to:UInt8.self).baseAddress!,UInt32($0.count)) })==word(8),
+                      crc32(0,raw.bindMemory(to:UInt8.self).baseAddress!+16,UInt32(data.count-16))==word(12)
+                else { throw CocoaError(.fileReadCorruptFile) }
+                return count
+            }
+            storage=data
+            rows=[]
         }
     }
-    private let index:[Block]
+    private let index:Directory
     private let pages:[[Int]]
     private let palette:[UInt32]
     private let neighbors:Neighbors?
@@ -517,10 +569,10 @@ final class Frames {
     init(_ folder: URL, count: Int? = nil) throws {
         layered=count==nil
         let decoder=JSONDecoder()
-        let blocks=try decoder.decode(Directory.self,from:Data(contentsOf:folder.appendingPathComponent("index.json"))).rows
         let header=folder.appendingPathComponent("pages.json")
-        let sheet=FileManager.default.fileExists(atPath:header.path)
-            ? try decoder.decode(Sheet.self,from:Data(contentsOf:header)):nil
+        let metadata=FileManager.default.fileExists(atPath:header.path) ? try Data(contentsOf:header):nil
+        let sheet=try metadata.map { try decoder.decode(Sheet.self,from:$0) }
+        let blocks=try Directory(folder,metadata:metadata,version:sheet?.version,pages:sheet?.pages.count ?? 0)
         segmented=sheet?.version==8
         drawings=segmented || sheet?.version==7
         if drawings && Self.replay==nil { throw CocoaError(.fileReadUnknown) }
@@ -591,12 +643,18 @@ final class Frames {
         }
         let short=shortCodes,vector=drawings,recipe=segmented
         let headerSize=short ? 13:((sheet?.version ?? 0)>=4 ? 9:1)
+        var previousEnd=0
         guard !blocks.isEmpty,blocks.allSatisfy({ b in
             guard b.page>=0,b.offset>=0,(1...640).contains(b.width),(1...420).contains(b.height) else { return false }
             let n=b.width*b.height
             if !sheets.isEmpty {
                 guard sheets.indices.contains(b.page) else { return false }
                 let minimum=vector ? (recipe ? 16:20):headerSize+(short ? (n+3)/4:n)
+                if blocks.packed {
+                    let address=(b.page<<21)|b.offset
+                    guard address>=previousEnd else { return false }
+                    previousEnd=address+minimum
+                }
                 return b.offset<=sheets[b.page][2]-minimum
             }
             return b.offset>0 && b.offset<=length && b.page<=length-b.offset-(count == nil ? (n+7)/8 : 0)

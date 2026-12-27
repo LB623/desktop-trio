@@ -1,6 +1,6 @@
 """Check the shipped event banks against real, offscreen SpriteKit output logs."""
 import csv, json, re, statistics
-from bank import reader
+from bank import read_index, reader
 from pathlib import Path
 import numpy as np
 
@@ -18,7 +18,7 @@ alltimes=[]
 peaks=[]
 for who in ('dali','night','aliu','laojiao','props'):
     folder=res/who
-    index=read(folder,'index.json')
+    index=read_index(folder)
     unpack=reader(folder)
     tracks=read(folder,'tracks.json')
     for name,seq in tracks.items():

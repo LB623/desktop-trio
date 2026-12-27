@@ -10,6 +10,7 @@ from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
+from liftcheck import compare_lifts
 
 
 def classic(folder):
@@ -218,8 +219,38 @@ def picture(record,w,h,i,lane):
     return pixels
 
 
+def read_index(folder):
+    file=folder/'index.bin'
+    if not file.exists():
+        return json.loads((folder/'index.json').read_bytes())
+    meta=(folder/'pages.json').read_bytes()
+    sheet=json.loads(meta)
+    raw=file.read_bytes()
+    if len(raw)<16:
+        raise ValueError(f'Short drawing index: {folder}')
+    magic,n,pages_crc,data_crc=struct.unpack_from('<4sIII',raw)
+    pages=sheet['pages']
+    if (magic!=b'IDX1' or not n or len(raw)!=16+6*n or sheet['version'] not in (7,8)
+            or not 1<=len(pages)<=256 or zlib.crc32(meta)!=pages_crc or zlib.crc32(raw[16:])!=data_crc):
+        raise ValueError(f'Invalid drawing index: {folder}')
+    minimum=16 if sheet['version']==8 else 20
+    previous=0
+    rows=[]
+    for i in range(n):
+        value=int.from_bytes(raw[16+i::n],'little')
+        address=value>>19
+        page,offset=divmod(address,1<<21)
+        w,h=(value>>9)&1023,value&511
+        if (address<previous or page>=len(pages) or offset+minimum>pages[page][2]
+                or not 1<=w<=640 or not 1<=h<=420):
+            raise ValueError(f'Invalid drawing index row: {folder} #{i}')
+        rows.append([page,offset,w,h])
+        previous=address+minimum
+    return rows
+
+
 def reader(folder,*,records=False):
-    index=json.loads((folder/'index.json').read_bytes())
+    index=read_index(folder)
     header=folder/'pages.json'
     if not header.exists():
         if records:
@@ -259,7 +290,7 @@ def reader(folder,*,records=False):
                    1<=w<=640 and 1<=h<=420 for p,start,w,h in index)
         if lane:
             assert dict(sheet,lane=0)==json.loads((source/'pages.json').read_bytes())
-            paired=json.loads((source/'index.json').read_bytes())
+            paired=read_index(source)
             assert [b[2:] for b in paired]==[b[2:] for b in index]
     elif version>=4:
         colors,matrix=table(table_path(source))
@@ -377,12 +408,18 @@ def inventory(original,release):
     actual=files(release)
     expected=set(source)
     for path in source:
+        if path.parts[-2:]==('Pickup','tracks.json') and path.with_suffix('.bin') in actual:
+            expected.remove(path)
+            expected.add(path.with_suffix('.bin'))
         if path.name!='poses.bin':
             continue
         header=path.with_name('pages.json')
         expected.add(header)
         sheet=json.loads((release/header).read_bytes())
         if sheet['version'] in (7,8):
+            if (release/path.with_name('index.bin')).is_file():
+                expected.discard(path.with_name('index.json'))
+                expected.add(path.with_name('index.bin'))
             if sheet.get('lane')==1:
                 assert (release/path).stat().st_size==0
         elif sheet['version']>=4:
@@ -398,6 +435,7 @@ def inventory(original,release):
     extra=actual-expected-allowed
     if missing or extra:
         raise ValueError(f'Check stale or missing assets. Missing {sorted(missing)[:5]}, extra {sorted(extra)[:5]}')
+    compare_lifts(original,release,read_index)
     base_bytes=0
     for path in sorted(source):
         if path.name=='hit.bin':
@@ -425,7 +463,7 @@ def compare_records(reference,release):
         a,b=reference/path,release/path
         converted+=json.loads((b/'pages.json').read_bytes())['version']==8
         before,after=reader(a,records=True),reader(b,records=True)
-        ia,ib=[json.loads((p/'index.json').read_bytes()) for p in (a,b)]
+        ia,ib=read_index(a),read_index(b)
         assert len(ia)==len(ib),path
         for i,(old,new) in enumerate(zip(ia,ib)):
             original=before(i)
@@ -437,6 +475,11 @@ def compare_records(reference,release):
 
 
 if __name__=='__main__':
+    if sys.argv[1:2]==['--lifts']:
+        original,release=map(Path,sys.argv[2:])
+        if not compare_lifts(original,release,read_index):
+            raise ValueError('No pickup timelines found')
+        sys.exit(0)
     if sys.argv[1:2]==['--records']:
         compare_records(*map(Path,sys.argv[2:]))
         sys.exit(0)
@@ -445,7 +488,7 @@ if __name__=='__main__':
     checked=0
     for file in sorted(original.rglob('poses.bin')):
         bank=file.parent.relative_to(original)
-        count=len(json.loads((file.parent/'index.json').read_bytes()))
+        count=len(read_index(file.parent))
         raw,packed=reader(file.parent),reader(release/bank)
         for i in sorted({0,count//2,count-1}):
             assert np.array_equal(raw(i),packed(i)),(bank,i)

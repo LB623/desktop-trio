@@ -1,4 +1,5 @@
 import SpriteKit
+import zlib
 
 // Cache only while loading an actor or theatre. Keys compare the complete bytes, so two
 // costumes with different poses still load and validate independently.
@@ -36,6 +37,7 @@ struct ToyBook {
         // coordinates inline instead of retaining an array per gesture tick.
         struct Hands:Decodable {
             private let xy:SIMD4<Int16>
+            init(_ xy:SIMD4<Int16>) { self.xy=xy }
             init(from decoder:Decoder) throws {
                 var row=try decoder.unkeyedContainer()
                 xy=try SIMD4(row.decode(Int16.self),row.decode(Int16.self),
@@ -47,6 +49,90 @@ struct ToyBook {
         struct Beat:Decodable { let parts:[Piece],hands:Hands }
         let start:Hands,steps:[Beat]
     }
+    // After validation, a sample touches only its own hand coordinates and
+    // its eight ranges of layers. No path, name or actor count is hardcoded.
+    struct LiftTable {
+        private let bytes:Data
+        private let labels:[String]
+        private let hands,ends,layers,parts,rows:Int
+        let count:Int
+
+        init(_ folder:URL,samples:Int,tiles:Range<Int>) throws {
+            let invalid=CocoaError(.fileReadCorruptFile)
+            let data=try Data(contentsOf:folder.appendingPathComponent("tracks.bin"),options:.alwaysMapped)
+            guard data.count>=28,data.starts(with:"LFT1".utf8) else { throw invalid }
+            func checksum(_ seed:UInt32,_ block:Data) throws -> UInt32 {
+                guard let size=UInt32(exactly:block.count) else { throw invalid }
+                return block.withUnsafeBytes { UInt32(crc32(uLong(seed),$0.bindMemory(to:UInt8.self).baseAddress,size)) }
+            }
+            let parent=try Data(contentsOf:folder.deletingLastPathComponent().appendingPathComponent("tracks.json"),
+                                options:.mappedIfSafe)
+            let pages=try Data(contentsOf:folder.appendingPathComponent("pages.json"))
+            let seed=try checksum(checksum(0,parent),pages)
+            let info=try data.withUnsafeBytes { (src:UnsafeRawBufferPointer) -> ([String],Int,Int,Int,Int,Int) in
+                func word(_ p:Int)->Int { Int(UInt32(littleEndian:src.loadUnaligned(fromByteOffset:p,as:UInt32.self))) }
+                func half(_ p:Int)->Int { Int(UInt16(littleEndian:src.loadUnaligned(fromByteOffset:p,as:UInt16.self))) }
+                let rows=word(12),parts=word(16),names=word(20),hands=28+word(24)
+                let ends=hands+72*rows,layers=ends+2*(8*rows+1)
+                guard samples>0,word(8)==samples,(rows==samples || rows==2*samples),
+                      (1...256).contains(names),(1...65535).contains(parts),
+                      data.count==layers+9*parts,half(ends)==0,
+                      try checksum(seed,data.dropFirst(8))==word(4) else { throw invalid }
+                var at=28,labels=[String]()
+                for _ in 0..<names {
+                    guard at<hands else { throw invalid }
+                    let size=Int(src[at])
+                    at+=1
+                    guard size>0,size<=hands-at,
+                          let name=String(bytes:src[at..<(at+size)],encoding:.utf8)
+                    else { throw invalid }
+                    labels.append(name)
+                    at+=size
+                }
+                guard at==hands,Set(labels).count==names else { throw invalid }
+                var last=0
+                for i in 1...8*rows {
+                    let end=half(ends+2*i)
+                    guard end>last,end<=parts else { throw invalid }
+                    last=end
+                }
+                guard last==parts else { throw invalid }
+                for j in 0..<parts {
+                    guard tiles.contains(half(layers+2*j)),Int(src[layers+8*parts+j])<names
+                    else { throw invalid }
+                }
+                return (labels,hands,ends,layers,parts,rows)
+            }
+            (labels,hands,ends,layers,parts,rows)=info
+            count=samples
+            bytes=data
+        }
+
+        func pickup(_ sample:Int,encore:Bool)->Pickup {
+            precondition((0..<count).contains(sample))
+            let row=sample+(encore ? rows-count:0)
+            return bytes.withUnsafeBytes { (src:UnsafeRawBufferPointer) -> Pickup in
+                @inline(__always) func half(_ p:Int)->UInt16 {
+                    UInt16(littleEndian:src.loadUnaligned(fromByteOffset:p,as:UInt16.self))
+                }
+                func hand(_ beat:Int)->Pickup.Hands {
+                    let start=hands+2*(beat*4*rows+row)
+                    func value(_ column:Int)->Int16 { Int16(bitPattern:half(start+2*column*rows)) }
+                    return Pickup.Hands(SIMD4(value(0),value(1),value(2),value(3)))
+                }
+                let steps=(0..<8).map { i -> Pickup.Beat in
+                    let at=ends+2*(row*8+i)
+                    let pieces=(Int(half(at))..<Int(half(at+2))).map { j -> Piece in
+                        let id=half(layers+2*j)
+                        func value(_ k:Int)->Int16 { Int16(bitPattern:half(layers+2*(k*parts+j))) }
+                        return Piece(labels[Int(src[layers+8*parts+j])],id,value(1),value(2),value(3))
+                    }
+                    return Pickup.Beat(parts:pieces,hands:hand(i+1))
+                }
+                return Pickup(start:hand(0),steps:steps)
+            }
+        }
+    }
     // Each interruption needs exactly one eight-beat gesture. Keep the hand
     // positions and layer order contiguous instead of retaining one separate
     // layer array for every possible beat of every sleeping costume.
@@ -56,7 +142,13 @@ struct ToyBook {
         private var ends=[UInt32(0)]
         private var pieces=[Piece]()
         private var order=[UInt32]()
-        var count:Int { starts.count }
+        private var table:LiftTable?
+        private var encore=false
+        init(_ table:LiftTable,encore:Bool) {
+            self.table=table
+            self.encore=encore
+        }
+        var count:Int { table?.count ?? starts.count }
         func fits(_ indices:Range<Int>)->Bool { pieces.allSatisfy { indices.contains($0.id) } }
 
         init(from decoder:Decoder) throws {
@@ -90,6 +182,7 @@ struct ToyBook {
             }
         }
         subscript(_ sample:Int)->Pickup {
+            if let table { return table.pickup(sample,encore:encore) }
             let start=sample*8
             let steps=(start..<(start+8)).map { i in
                 let parts=order[Int(ends[i])..<Int(ends[i+1])].map { pieces[Int($0)] }
@@ -113,13 +206,19 @@ struct ToyBook {
         else { throw CocoaError(.fileReadCorruptFile) }
         let path=folder.appendingPathComponent("Pickup")
         let poses=try Frames(path)
-        let tracks=try ToyTrackCache.read(path,&copies.pickup)
-        guard let first=tracks["ordinary"],let extra=tracks["encore"],first.count==a.count,extra.count==b.count,
-              first.fits(poses.order.indices),extra.fits(poses.order.indices)
-        else { throw CocoaError(.fileReadCorruptFile) }
+        if FileManager.default.fileExists(atPath:path.appendingPathComponent("tracks.bin").path) {
+            let table=try LiftTable(path,samples:a.count,tiles:poses.order.indices)
+            release=Releases(table,encore:false)
+            extraRelease=Releases(table,encore:true)
+        } else {
+            let tracks=try ToyTrackCache.read(path,&copies.pickup)
+            guard let first=tracks["ordinary"],let extra=tracks["encore"],first.count==a.count,extra.count==b.count,
+                  first.fits(poses.order.indices),extra.fits(poses.order.indices)
+            else { throw CocoaError(.fileReadCorruptFile) }
+            release=first
+            extraRelease=extra
+        }
         self.poses=poses
-        release=first
-        extraRelease=extra
         ordinary=a
         encore=b
         timing=t

@@ -6,6 +6,7 @@ from pathlib import Path
 import brotli
 
 from archive import dump
+from indexpack import encode_index
 
 PAGE=768*1024
 MAX_TILE=2097152
@@ -89,6 +90,6 @@ def write_pages(targets,records,helper):
             info['lane']=lane
         if lane:
             (target/'poses.bin').touch(exist_ok=False)
-        dump(target/'index.json',positions[lane])
         dump(target/'pages.json',info)
+        encode_index(target,positions[lane])
     return total

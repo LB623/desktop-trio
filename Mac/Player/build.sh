@@ -8,6 +8,10 @@ contents="$app/Contents"
 
 ready() {
     test -s "$1" && return 0
+    case "$1" in
+        */index.json|*/Pickup/tracks.json)
+            test -s "${1%.json}.bin" && return 0 ;;
+    esac
     # Release builds store the two costumes in the first bank. Only
     # the secondary lane can have an empty poses.bin placeholder.
     local header="${1%/*}/pages.json"
@@ -44,7 +48,7 @@ if [[ ! -s "$assets/Friends/list.json" ]]; then
 fi
 for friend in "$assets"/Friends/*/; do
     for file in tracks.json index.json poses.bin; do
-        test -s "$friend$file" || { echo "缺少资源 $friend$file" >&2; exit 1; }
+        ready "$friend$file" || { echo "缺少资源 $friend$file" >&2; exit 1; }
     done
     if [[ -s "${friend}pages.json" && "$(plutil -extract version raw -o - "${friend}pages.json")" == 4 && ! -s "${friend}neighbors.bin" ]]; then
         echo "缺少角色色表 ${friend}neighbors.bin" >&2

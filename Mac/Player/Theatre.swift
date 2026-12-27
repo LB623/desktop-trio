@@ -8,6 +8,13 @@ struct Piece: Decodable, Hashable {
     var id:Int { Int(number) }
     var x:Int { Int(left) }
     var y:Int { Int(top) }
+    init(_ name:String,_ id:UInt16,_ x:Int16,_ y:Int16,_ level:Int16) {
+        self.name=name
+        number=UInt32(id)
+        left=x
+        top=y
+        z=CGFloat(level)
+    }
     private enum CodingKeys:String,CodingKey {
         case name,number="id",left="x",top="y",z
     }

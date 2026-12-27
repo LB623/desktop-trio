@@ -218,6 +218,74 @@ import zlib
         print("PASS v8 paired copies, 16-byte and 65535-byte bounds, \(cases.count) damaged records and 5 invalid headers")
     }
 
+    // Compare the packed columns straight to the author's two runs. This
+    // verification binary only links Frames, not the runtime pickup reader.
+    static func checkLift(_ source:URL,_ file:URL) throws ->Int {
+        struct Row:Decodable {
+            struct Part:Decodable { let name:String,id:UInt16,x:Int16,y:Int16,z:Int16 }
+            struct Step:Decodable { let hands:[Int16],parts:[Part] }
+            let start:[Int16],steps:[Step]
+        }
+        let invalid=CocoaError(.fileReadCorruptFile)
+        let original=try JSONDecoder().decode([String:[Row]].self,from:Data(contentsOf:source))
+        guard let a=original["ordinary"],let b=original["encore"],original.count==2,
+              !a.isEmpty,a.count==b.count else { throw invalid }
+        let folder=file.deletingLastPathComponent()
+        let metadata=try Data(contentsOf:folder.appendingPathComponent("pages.json"))
+        let parent=try Data(contentsOf:folder.deletingLastPathComponent().appendingPathComponent("tracks.json"))
+        let data=try Data(contentsOf:file,options:.alwaysMapped)
+        func crc(_ bytes:Data,_ seed:uLong=0) throws ->uLong {
+            guard let n=UInt32(exactly:bytes.count) else { throw invalid }
+            return bytes.withUnsafeBytes { crc32(seed,$0.bindMemory(to:UInt8.self).baseAddress,n) }
+        }
+        guard data.count>=28,data.starts(with:"LFT1".utf8) else { throw invalid }
+        let check=try crc(data.dropFirst(8),crc(metadata,crc(parent)))
+        try data.withUnsafeBytes { (raw:UnsafeRawBufferPointer) in
+            func word(_ p:Int)->Int { Int(UInt32(littleEndian:raw.loadUnaligned(fromByteOffset:p,as:UInt32.self))) }
+            func half(_ p:Int)->Int { Int(UInt16(littleEndian:raw.loadUnaligned(fromByteOffset:p,as:UInt16.self))) }
+            func signed(_ p:Int)->Int16 { Int16(littleEndian:raw.loadUnaligned(fromByteOffset:p,as:Int16.self)) }
+            let rows=word(12),pieces=word(16),names=word(20),start=28+word(24)
+            let ends=start+72*rows,columns=ends+2*(8*rows+1)
+            guard check==word(4),word(8)==a.count,rows==a.count || rows==2*a.count,
+                  (1...256).contains(names),(1...65535).contains(pieces),
+                  columns+9*pieces==data.count,half(ends)==0,half(columns-2)==pieces else { throw invalid }
+            var labels=[String](),pos=28
+            for _ in 0..<names {
+                guard pos<start else { throw invalid }
+                let n=Int(raw[pos])
+                pos+=1
+                guard n>0,pos+n<=start,let label=String(bytes:raw[pos..<(pos+n)],encoding:.utf8)
+                else { throw invalid }
+                labels.append(label)
+                pos+=n
+            }
+            guard pos==start,Set(labels).count==names else { throw invalid }
+            for (variant,run) in [a,b].enumerated() {
+                for (i,row) in run.enumerated() {
+                    let r=i+variant*(rows-a.count)
+                    guard row.steps.count==8 else { throw invalid }
+                    for (k,hand) in ([row.start]+row.steps.map(\.hands)).enumerated() {
+                        guard hand.count==4 else { throw invalid }
+                        for j in 0..<4 where hand[j] != signed(start+2*((k*4+j)*rows+r)) { throw invalid }
+                    }
+                    for (beat,step) in row.steps.enumerated() {
+                        let at=ends+2*(r*8+beat),lo=half(at),hi=half(at+2)
+                        guard lo<hi,hi<=pieces,hi-lo==step.parts.count else { throw invalid }
+                        for (j,piece) in zip(lo..<hi,step.parts) {
+                            let label=Int(raw[columns+8*pieces+j])
+                            let field=columns+2*j
+                            guard label<names,labels[label].utf8.elementsEqual(piece.name.utf8),
+                                  half(field)==piece.id,signed(field+2*pieces)==piece.x,
+                                  signed(field+4*pieces)==piece.y,signed(field+6*pieces)==piece.z
+                            else { throw invalid }
+                        }
+                    }
+                }
+            }
+        }
+        return a.count+b.count
+    }
+
     static func main() throws {
         if CommandLine.arguments[1]=="--masks" {
             let base=URL(fileURLWithPath:CommandLine.arguments[2]),release=URL(fileURLWithPath:CommandLine.arguments[3])
@@ -265,8 +333,10 @@ import zlib
             }
             return
         }
-        let original=URL(fileURLWithPath:CommandLine.arguments[1],isDirectory:true)
-        let release=URL(fileURLWithPath:CommandLine.arguments[2],isDirectory:true)
+        let metadataOnly=CommandLine.arguments[1]=="--metadata"
+        let offset=metadataOnly ? 2:1
+        let original=URL(fileURLWithPath:CommandLine.arguments[offset],isDirectory:true)
+        let release=URL(fileURLWithPath:CommandLine.arguments[offset+1],isDirectory:true)
         let fm=FileManager.default
         let files=try fm.subpathsOfDirectory(atPath:original.path).sorted()
         func named(_ path:String,_ basename:String)->Bool {
@@ -274,10 +344,26 @@ import zlib
         }
         let banks=files.filter { named($0,"poses.bin") }
         var sprites=0,pixels=0,masks=0,maskBits=0,probes=0,random=0,metadata=0,baseBytes=0
+        var lifts=0,poses=0
         let generated=["index.json","poses.bin","pictures.json","pictures.bin",".packed"]
         for name in files where !generated.contains(where:{ named(name,$0) }) {
             let f=original.appendingPathComponent(name)
             if f.hasDirectoryPath { continue }
+            if named(name,"Pickup/tracks.json") {
+                let legacy=release.appendingPathComponent(name)
+                let table=legacy.deletingPathExtension().appendingPathExtension("bin")
+                if fm.fileExists(atPath:table.path) {
+                    precondition(!fm.fileExists(atPath:legacy.path),"Duplicate pickup track: \(name)")
+                    do { poses+=try checkLift(f,table) }
+                    catch {
+                        print("Different pickup track: \(name) \(error)")
+                        exit(1)
+                    }
+                    lifts+=1
+                    metadata+=1
+                    continue
+                }
+            }
             if named(name,"hit.bin") {
                 let master=try Data(contentsOf:f,options:.alwaysMapped)
                 let hit=try HitMap(release.appendingPathComponent(name),count:master.count)
@@ -290,22 +376,28 @@ import zlib
             }
             metadata+=1
         }
+        if lifts>0 { print("PASS",lifts,"packed pickup tracks,",poses,"ordinary and encore poses") }
+        if metadataOnly {
+            precondition(metadata>0)
+            print("PASS",metadata,"metadata files,",baseBytes,"base mask bytes")
+            return
+        }
         for name in banks {
             let a=original.appendingPathComponent(name).deletingLastPathComponent()
             let b=release.appendingPathComponent(name).deletingLastPathComponent()
             let json=JSONDecoder()
-            func index(_ dir:URL) throws -> [[Int]] {
-                try json.decode([[Int]].self,from:Data(contentsOf:dir.appendingPathComponent("index.json")))
-            }
-            let ia=try index(a),ib=try index(b)
+            let ia=try json.decode([[Int]].self,from:Data(contentsOf:a.appendingPathComponent("index.json")))
+            let header=try Data(contentsOf:b.appendingPathComponent("pages.json"))
+            let sheet=try JSONSerialization.jsonObject(with:header) as! [String:Any]
+            let ib=try Frames.Directory(b,metadata:header,version:sheet["version"] as? Int,
+                                        pages:(sheet["pages"] as! [[Int]]).count)
             let order=a.appendingPathComponent("order.json")
             let count=fm.fileExists(atPath:order.path) ? try json.decode([Int].self,from:Data(contentsOf:order)).count : nil
             let raw=try Frames(a,count:count), packed=try Frames(b,count:count)
             let originalBytes=try Data(contentsOf:a.appendingPathComponent("poses.bin"),options:.alwaysMapped)
             precondition(ia.count==ib.count && raw.order==packed.order)
-            precondition(fm.fileExists(atPath:b.appendingPathComponent("pages.json").path))
-            for id in ib.indices.sorted(by:{ ib[$0][0]<ib[$1][0] }) {
-                let w=ib[id][2],h=ib[id][3]
+            for id in ib.indices.sorted(by:{ ib[$0].page<ib[$1].page }) {
+                let w=ib[id].width,h=ib[id].height
                 guard w==ia[id][2],h==ia[id][3],let source=raw.pixels(id),source.count==w*h*4,
                       let decoded=packed.pixels(id),decoded==source else { fatalError("\(name) #\(id) RGBA or bounds") }
                 if count==nil {

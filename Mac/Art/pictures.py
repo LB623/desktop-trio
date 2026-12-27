@@ -12,6 +12,7 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 
 from segments import build_helper,write_pages
+from lifttracks import write_track
 from compact import partners,compatible
 
 
@@ -137,13 +138,20 @@ def encode(source,target,library):
         raise ValueError(f'Use an empty output folder to avoid stale banks: {target}')
     if not library.is_file():
         raise ValueError('Build Mac/Ink first')
-    shutil.copytree(source,target,dirs_exist_ok=True,
-                    ignore=shutil.ignore_patterns('poses.bin','index.json','pictures.bin','pictures.json','hit.bin',
-                                                  '.packed','.DS_Store'))
+    skip=shutil.ignore_patterns('poses.bin','index.json','pictures.bin','pictures.json','hit.bin',
+                                '.packed','.DS_Store')
+    def omit(path,names):
+        excluded=skip(path,names)
+        if Path(path).name=='Pickup':
+            excluded.add('tracks.json')
+        return excluded
+    shutil.copytree(source,target,dirs_exist_ok=True,ignore=omit)
     write_masks(source,target)
     helper=build_helper(library.parent)
     with ProcessPoolExecutor(max_workers=min(6,os.cpu_count() or 1)) as pool:
         list(pool.map(pack,jobs(source,target,library,helper)))
+    for track in sorted(source.glob('**/Pickup/tracks.json')):
+        write_track(track,target/track.parent.relative_to(source))
 
 
 if __name__=='__main__':
