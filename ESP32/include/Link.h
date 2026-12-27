@@ -12,6 +12,13 @@ constexpr size_t MaxPayload = 32 + Capacity * 10;
 uint16_t crcStep(uint16_t crc, uint8_t byte);
 size_t heartbeat(char *out, uint32_t challenge, uint32_t session, uint32_t sequence,
                  uint8_t screen, uint8_t presses);
+size_t accessory(char *out, uint32_t challenge, uint32_t session, uint32_t sequence,
+                 uint8_t capabilities, bool covered, uint8_t counter);
+
+struct RGB {
+    uint8_t r,g,b;
+    bool on() const { return r || g || b; }
+};
 
 class Receiver {
 public:
@@ -22,6 +29,13 @@ public:
     uint32_t challenge() const { return nonce; }
     uint32_t session() const { return bound; }
     uint32_t sequence() const { return last.sequence; }
+    RGB light(uint32_t now) const {
+        return bound && !incompatible && !expired(now) ? current : RGB{};
+    }
+    void offerLamp(bool ready) {
+        offered=ready;
+        if (!ready) current=pending={};
+    }
     Snapshot sample(uint32_t now) const;
 private:
     uint8_t bytes[MaxPayload+2] = {};
@@ -29,6 +43,10 @@ private:
     uint32_t nonce = 0, bound = 0, arrival = 0;
     Snapshot last = {};
     bool incompatible = false;
+    char kind = 0;
+    bool offered = false;
+    RGB pending = {}, current = {};
+    uint32_t pendingSeq = 0, pendingAt = 0;
     bool accept(uint32_t now);
 };
 }  // namespace pocket

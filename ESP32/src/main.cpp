@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include <Wire.h>
 #include "Display.h"
+#include "Lamp.h"
 #include "Link.h"
 #include "Standalone.h"
 
@@ -8,6 +9,8 @@ using namespace pocket;
 namespace {
 Display<TwoWire> lcd(Wire);
 Receiver linkState;
+Lamp lamp;
+RGB displayedLight={};
 uint8_t pixels[BufferSize];
 uint8_t screen = 0, presses = 0;
 uint32_t lastProbe = 0, lastBeat = 0, lastPaint = 0, edgeAt = 0;
@@ -25,6 +28,13 @@ void sendStatus(uint32_t now) {
     if (Serial.availableForWrite() < int(n)) return;
     Serial.write(reinterpret_cast<const uint8_t *>(line),n);
     lastBeat = now;
+    if (lamp.capabilities() && linkState.session() && screen==1 &&
+        !(linkState.sample(now).flags & Hidden) && Serial.availableForWrite()>=39) {
+        static uint8_t counter=0;
+        n=accessory(line,linkState.challenge(),linkState.session(),linkState.sequence(),
+                    lamp.capabilities(),lamp.covered(),++counter);
+        if (Serial.write(reinterpret_cast<const uint8_t *>(line),n)==n) linkState.offerLamp(true);
+    }
 }
 
 void identify(uint32_t now) {
@@ -121,6 +131,7 @@ void testCard(bool update,uint32_t elapsed) {
 
 void setup() {
     pinMode(Button,INPUT_PULLUP);
+    lamp.begin();
     Serial.setRxBufferSize(1024);
     Serial.begin(115200);
     delay(20);
@@ -134,19 +145,20 @@ void loop() {
     if (repaint) identify(now);
     const bool wasConnected = linkState.session()!=0;
     const bool update = linkState.updateNeeded();
-    bool accepted=false;
+    bool accepted=false, visibleAgain=false;
     // Bound each pass so a busy serial port cannot starve the display.
     for (int i=0; i<512 && Serial.available(); ++i)
         if (linkState.receive(char(Serial.read()),now)) accepted=true;
     if (accepted) {
         static bool hidden=false;
         bool next=(linkState.sample(now).flags & Hidden)!=0;
+        visibleAgain=hidden && !next;
         repaint |= !wasConnected || hidden!=next;
         hidden=next;
         pairedOnce=true;
     }
     repaint |= update!=linkState.updateNeeded();
-    bool report = !wasConnected && linkState.session();
+    bool report = (!wasConnected && linkState.session()) || (visibleAgain && lamp.capabilities());
     if (now-lastProbe>=1500) {
         uint8_t before = screen;
         checkScreen(now);
@@ -155,13 +167,22 @@ void loop() {
     const bool playing=startup==Startup::Playing;
     report |= button(now);
     repaint |= playing!=(startup==Startup::Playing);
+    const RGB target=linkState.light(now);
+    repaint |= lamp.capabilities() && target.on()!=displayedLight.on();
     if (screen==1 && (repaint || now-lastPaint>=40)) {
         lastPaint=now;
         if (startup==Startup::Playing) render(standalone(now-modeAt),pixels);
         else if (linkState.updateNeeded() || !pairedOnce) testCard(linkState.updateNeeded(),now-modeAt);
         else render(linkState.sample(now),pixels);
         if (!lcd.show(pixels)) { screen=2; report=true; }
+        else displayedLight=target;
     }
+    // Change the lamp with the LCD that owns this pose, never a frame early.
+    if (screen!=1) {
+        displayedLight={};
+        linkState.offerLamp(false);
+    }
+    report |= lamp.update(displayedLight,now);
     if (report || now-lastBeat>=500) sendStatus(now);
     delay(1);
 }

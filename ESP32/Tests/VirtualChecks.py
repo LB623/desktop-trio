@@ -11,10 +11,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import virtual
 
 
-def terminal(sim, ram, wide):
+def terminal(sim, ram, wide, display=virtual.view):
     cols, lines = (132, 23) if wide else (68, 15)
     with patch.object(virtual.shutil, "get_terminal_size", return_value=(cols, lines)):
-        view = virtual.view(sim, ram, True)
+        view = display(sim, ram, True)
     text = re.sub(r"\033\[[;0-9]*[mK]", "", view).splitlines()
     assert len(text) < lines
     assert all(sum(1 + (unicodedata.east_asian_width(c) in "FW") for c in line) < cols

@@ -42,14 +42,28 @@ final class PocketPort {
     private var presses:UInt8?
     private var acknowledged:UInt32?
     private var partial=[UInt8]()
+    private var partialHidden=false
     private var state:State?
     private let change:(State)->Void
     private let tap:()->Void
     private let lock=NSLock()
     private var current:(Pocket.Show,Double)?
+    private var sensor:(input:Pocket.LightInput,time:Double,counter:UInt8)?
+    private var inputEpoch:UInt64=0
+    private var lightReadyAt:Double?
     private var scheduled=false
     private var lastSample:Double?
     private var stopped=false
+
+    // No queued edge events. Only sample the current, freshly negotiated board.
+    var light:Pocket.LightInput? {
+        let now=ProcessInfo.processInfo.systemUptime
+        lock.lock()
+        defer { lock.unlock() }
+        guard let (show,stamp)=current,!show.hidden,now-stamp<0.35,
+              let sensor,now-sensor.time<1.1 else { return nil }
+        return sensor.input
+    }
 
     init(path:String,change:@escaping (State)->Void,tap:@escaping ()->Void) {
         self.path=path
@@ -70,6 +84,11 @@ final class PocketPort {
     }
 
     func stop() {
+        lock.lock()
+        current=nil
+        sensor=nil
+        inputEpoch &+= 1
+        lock.unlock()
         queue.async {
             self.stopped=true
             self.timer?.cancel()
@@ -83,6 +102,7 @@ final class PocketPort {
     func submit(_ show:Pocket.Show) {
         let now=ProcessInfo.processInfo.systemUptime
         lock.lock()
+        if show.hidden { inputEpoch &+= 1 }
         current=(show,now)
         let wake = !scheduled
         scheduled=true
@@ -110,6 +130,7 @@ final class PocketPort {
         DispatchQueue.main.async { [weak self] in self?.change(next) }
     }
     private func closePort() {
+        resetLight()
         if fd>=0 { Darwin.close(fd); fd = -1 }
         decoder=Pocket.Reader()
         challenge=0
@@ -119,12 +140,46 @@ final class PocketPort {
         partial.removeAll()
     }
     private func discardPending() {
+        resetLight()
         if challenge != 0 { tcflush(fd,TCOFLUSH) }
         partial.removeAll()
         challenge=0
         lastSample=nil
         presses=nil
         acknowledged=nil
+    }
+    private func resetLight() {
+        lightReadyAt=nil
+        lock.lock()
+        sensor=nil
+        inputEpoch &+= 1
+        lock.unlock()
+    }
+    private func deliverTap(_ now:Double) {
+        // A queued main-thread callback cannot reach a new binding, even
+        // when the replacement board uses the same serial device name.
+        lock.lock()
+        let epoch=inputEpoch
+        lock.unlock()
+        DispatchQueue.main.async { [weak self] in
+            guard let self,ProcessInfo.processInfo.systemUptime-now<0.35 else { return }
+            self.lock.lock()
+            let valid=self.inputEpoch==epoch && self.current?.0.hidden==false
+            self.lock.unlock()
+            if valid { self.tap() }
+        }
+    }
+    private func accessory(_ a:Pocket.Accessory,_ now:Double) {
+        guard a.challenge==challenge,a.session==session,a.sequence==acknowledged,
+              state == .connected,now-lastHello<0.35,!latest(now).0.hidden else { return }
+        lock.lock()
+        defer { lock.unlock() }
+        if let prior=sensor,now-prior.time<1.1 {
+            guard Int8(bitPattern:a.counter &- prior.counter)>0 else { return }
+        } else {
+            lightReadyAt=now
+        }
+        sensor=(a.input,now,a.counter)
     }
     private func openPort(_ now:Double) {
         retryAt=now+1
@@ -161,9 +216,10 @@ final class PocketPort {
         if let prior=presses, Int8(bitPattern:h.presses &- prior)<0 { return }
         acknowledged=h.sequence
         if let prior=presses, h.presses &- prior == 1, !latest(now).0.hidden {
-            DispatchQueue.main.async { [weak self] in self?.tap() }
+            deliverTap(now)
         }
         presses=h.presses
+        if h.screen != 1 { resetLight() }
         notify(h.screen==1 ? .connected : (h.screen==0 ? .noLCD : .busError))
     }
     private func poll(_ now:Double) {
@@ -173,7 +229,10 @@ final class PocketPort {
         var input=[UInt8](repeating:0,count:512)
         let n=Darwin.read(fd,&input,input.count)
         if n>0 {
-            for b in input.prefix(n) { if let hello=decoder.read(b) { status(hello,now) } }
+            for b in input.prefix(n) {
+                if let hello=decoder.read(b) { status(hello,now) }
+                else if let a=decoder.accessory { accessory(a,now) }
+            }
         } else if n==0 || (errno != EAGAIN && errno != EINTR) {
             closePort(); notify(.missing); retryAt=now+1; return
         }
@@ -187,8 +246,13 @@ final class PocketPort {
     }
     private func send(_ now:Double) {
         guard !stopped,fd>=0,challenge != 0 else { return }
+        let (show,stamp)=latest(now)
+        if show.hidden {
+            if lightReadyAt != nil { resetLight() }
+            // A truncated line cannot be committed. The next '@' resynchronizes.
+            if !partialHidden { partial.removeAll() }
+        }
         if partial.isEmpty {
-            let (show,stamp)=latest(now)
             // A delayed UI tick isn't a departure. Do not flash an empty
             // roster or feed the watchdog with expired samples. Explicit
             // hides are fresh snapshots and still go out immediately.
@@ -196,8 +260,12 @@ final class PocketPort {
             guard stamp != lastSample || now-lastSend>=0.3 else { return }
             guard now-lastSend>=0.03 || show.hidden else { return }
             sequence &+= 1
+            partialHidden=show.hidden
             partial=Pocket.packet(show,challenge:challenge,session:session,sequence:sequence,
                                   tick:UInt32(truncatingIfNeeded:UInt64(stamp*60)))
+            if let rgb=show.light,!show.actors.isEmpty,let ready=lightReadyAt,stamp>=ready,light != nil {
+                partial=Pocket.lamp(rgb,challenge:challenge,session:session,sequence:sequence)+partial
+            }
             lastSend=now
             lastSample=stamp
         }

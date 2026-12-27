@@ -37,14 +37,19 @@ TOUR = {15: "b", 36: "l", 111: "c", 125: "b", 168: "p", 193: "p", 247: "n",
 
 
 @contextmanager
-def board():
+def board(lamp=False):
     # BoardFilm runs setup() once, then ten loop() passes per request. Only
     # the Arduino peripherals are fake. There are no device paths to open.
     root = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory(prefix="trio-lcd-") as folder:
         exe = Path(folder) / "board"
+        profile = ["Tests/BoardFilm.cpp"]
+        if lamp:
+            profile = ["-DPOCKET_RGB_PINS=100,101,102", "-DPOCKET_RGB_INVERT=0",
+                       "-DPOCKET_LIGHT_PIN=103", "-DPOCKET_LIGHT_DARK=50",
+                       "-DPOCKET_LIGHT_BRIGHT=160", "Tests/LightBoard.cpp"]
         subprocess.run(["clang++", "-std=c++11", "-O2", "-ITests/fakes", "-Iinclude",
-                        "src/main.cpp", "src/Link.cpp", "src/Render.cpp", "Tests/BoardFilm.cpp",
+                        "src/main.cpp", "src/Link.cpp", "src/Render.cpp", *profile,
                         "-o", exe], cwd=root, check=True)
         with subprocess.Popen([exe], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as chip:
             yield chip
@@ -123,11 +128,14 @@ class Preview:
         elif (self.link and self.status.session == status.session == self.session
               and (status.presses - self.status.presses) % 256 == 1
               and not (self.hidden or self.paused or self.sleeping)):
-            self.active = self.roster[self.next_actor]
-            self.next_actor = (self.next_actor + 1) % len(self.roster)
-            self.waking = False
-            self.began = self.clock
+            self.press()
         self.status = status
+
+    def press(self):
+        self.active = self.roster[self.next_actor]
+        self.next_actor = (self.next_actor + 1) % len(self.roster)
+        self.waking = False
+        self.began = self.clock
 
     def step(self):
         packet = self.packet()
@@ -187,7 +195,7 @@ def view(sim, ram, auto):
                            "  Z 睡醒    P 暂停或继续    Q 退出"])
 
 
-def play(sim):
+def play(sim, tour=TOUR, display=view, keys=b"bclnhpz0123456789"):
     original = termios.tcgetattr(sys.stdin)
     auto = True
     try:
@@ -195,16 +203,16 @@ def play(sim):
         print("\033[?1049h\033[?25l", end="")
         while True:
             deadline = time.monotonic() + .04
-            if sim.frame > max(TOUR):
+            if sim.frame > max(tour):
                 auto = False
-            if auto and sim.frame in TOUR:
-                sim.control(TOUR[sim.frame])
-            print("\033[H" + view(sim, sim.step(), auto) + "\033[J", end="", flush=True)
+            if auto and sim.frame in tour:
+                sim.control(tour[sim.frame])
+            print("\033[H" + display(sim, sim.step(), auto) + "\033[J", end="", flush=True)
             while select.select([sys.stdin], [], [], max(0, deadline-time.monotonic()))[0]:
                 key = os.read(sys.stdin.fileno(), 1).lower()
                 if not key or key == b"q":
                     return
-                if key in b"bclnhpz0123456789":
+                if key in keys:
                     auto = False
                     sim.control(key.decode())
     finally:

@@ -39,21 +39,31 @@ uint16_t crcStep(uint16_t crc, uint8_t b) {
 }
 
 // 39 bytes including the terminating LF. All integers use little-endian order.
-size_t heartbeat(char *out, uint32_t nonce, uint32_t session, uint32_t sequence,
-                 uint8_t screen, uint8_t presses) {
+static size_t report(char *out, char type, uint8_t version, uint8_t features,
+                     uint32_t nonce, uint32_t session, uint32_t sequence, uint8_t a, uint8_t b) {
     char *p = out;
     *p++ = '@';
-    *p++ = 'H';
-    uint16_t crc = crcStep(0xffff, 'H');
+    *p++ = type;
+    uint16_t crc = crcStep(0xffff, type);
     auto put = [&](uint8_t b) { crc = crcStep(crc,b); putHex(p,b); };
     auto word = [&](uint32_t n) {
         for (int i = 0; i < 4; ++i) put(n >> (i*8));
     };
-    put(Protocol); put(Artwork); word(nonce); word(session); word(sequence);
-    put(screen); put(presses);
+    put(version); put(features); word(nonce); word(session); word(sequence);
+    put(a); put(b);
     putHex(p,crc>>8); putHex(p,crc);
     *p++ = '\n';
     return size_t(p-out);
+}
+
+size_t heartbeat(char *out, uint32_t nonce, uint32_t session, uint32_t sequence,
+                 uint8_t screen, uint8_t presses) {
+    return report(out,'H',Protocol,Artwork,nonce,session,sequence,screen,presses);
+}
+
+size_t accessory(char *out, uint32_t nonce, uint32_t session, uint32_t sequence,
+                 uint8_t capabilities, bool covered, uint8_t counter) {
+    return report(out,'A',1,capabilities,nonce,session,sequence,covered,counter);
 }
 
 void Receiver::start(uint32_t challenge) {
@@ -61,21 +71,32 @@ void Receiver::start(uint32_t challenge) {
     bound = 0;
     length = -1;
     incompatible = false;
+    offerLamp(false);
     last = {};
 }
 
 bool Receiver::receive(char c, uint32_t now) {
-    if (c == '@') { length = 0; return false; }
+    if (c == '@') {
+        if (length >= 0) pending = {};
+        length = 0;
+        return false;
+    }
     if (length < 0) return false;
-    if (!length) { length = c == 'S' ? 1 : -1; return false; }
+    if (!length) {
+        kind = c;
+        length = c == 'S' || c == 'L' ? 1 : -1;
+        if (c != 'S') pending = {};
+        return false;
+    }
     if (c == '\n') {
         bool ok = accept(now);
+        if (kind == 'S') pending = {};
         length = -1;
         return ok;
     }
     const int digit = value(c);
     const size_t i = (length-1)/2;
-    if (digit < 0 || i >= sizeof(bytes)) { length = -1; return false; }
+    if (digit < 0 || i >= sizeof(bytes)) { pending = {}; length = -1; return false; }
     if (length & 1) bytes[i] = digit << 4;
     else bytes[i] |= digit;
     ++length;
@@ -85,12 +106,22 @@ bool Receiver::receive(char c, uint32_t now) {
 bool Receiver::accept(uint32_t now) {
     if ((length & 1) == 0) return false;
     const int n = (length-1)/2 - 2;
-    if (n < 30) return false;
-    uint16_t crc = crcStep(0xffff,'S');
+    if (kind == 'L' ? n != 16 : n < 30) return false;
+    uint16_t crc = crcStep(0xffff,kind);
     for (int i=0; i<n; ++i) crc = crcStep(crc,bytes[i]);
     if (bytes[n] != (crc>>8) || bytes[n+1] != (crc&255)) return false;
 
     Reader src{bytes};
+    if (kind == 'L') {
+        // A prefix never binds a session, advances the sequence or renews
+        // the watchdog. Commit only with the matching, valid S snapshot.
+        if (!offered || !bound || incompatible || expired(now) || src.u8()!=1 ||
+            src.u32()!=nonce || src.u32()!=bound) return false;
+        pendingSeq=src.u32();
+        pendingAt=now;
+        pending={src.u8(),src.u8(),src.u8()};
+        return false;
+    }
     const uint8_t protocol = src.u8(), art = src.u8();
     Snapshot s{};
     s.challenge = src.u32(); s.session = src.u32();
@@ -120,6 +151,9 @@ bool Receiver::accept(uint32_t now) {
         found |= s.focus == a.id;
     }
     if (!found) return false;
+    if (s.flags & Hidden) offerLamp(false);
+    current = s.count && !(s.flags & Hidden) && pendingSeq==s.sequence && now-pendingAt<=100
+                ? pending : RGB{};
     arrival = now;
     incompatible = false;
     bound = s.session;

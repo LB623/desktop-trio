@@ -16,6 +16,8 @@ enum Pocket {
         case launch,receive,cheer
     }
     enum Prop:UInt8 { case none=0,table,plans,crate,egg,star,bubble,plane }
+    struct RGB:Equatable { let r,g,b:UInt8 }
+    struct LightInput:Equatable { let canSense,covered:Bool }
     struct Actor {
         let id:UInt8,role:Role
         var left=false,night=false,encore=false,airborne=false,paused=false,slow=false
@@ -31,11 +33,18 @@ enum Pocket {
         var owners:UInt8=0
         var x=64,y=30
         var actors=[Actor]()
+        private(set) var light:RGB?=nil
+        mutating func setLight(_ rgb:RGB?) { light=rgb }
     }
     struct Status:Equatable {
         let version,artwork:UInt8
         let challenge,session,sequence:UInt32
         let screen,presses:UInt8
+    }
+    struct Accessory {
+        let challenge,session,sequence:UInt32
+        let input:LightInput
+        let counter:UInt8
     }
 
     private static let digits=Array("0123456789ABCDEF".utf8)
@@ -78,6 +87,18 @@ enum Pocket {
             timing(a.frame,a.duration)
             point(a.x,a.y)
         }
+        return line(bytes)
+    }
+    // Prefix the ordinary S frame. Only its acceptance commits the colour.
+    static func lamp(_ rgb:RGB,challenge:UInt32,session:UInt32,sequence:UInt32)->[UInt8] {
+        var bytes:[UInt8]=[76,1] // L, extension version
+        for n in [challenge,session,sequence] {
+            for shift in stride(from:0,to:32,by:8) { bytes.append(UInt8(truncatingIfNeeded:n>>shift)) }
+        }
+        return line(bytes+[rgb.r,rgb.g,rgb.b])
+    }
+    private static func line(_ payload:[UInt8])->[UInt8] {
+        var bytes=payload
         let sum=crc(bytes)
         bytes += [UInt8(sum>>8),UInt8(truncatingIfNeeded:sum)]
         var line:[UInt8]=[64,bytes[0]] // @S
@@ -91,7 +112,10 @@ enum Pocket {
     // beyond one heartbeat, even if a different device occupies the port.
     struct Reader {
         private var line=[UInt8]()
+        // A and H share the envelope length. Only H can start a session.
+        private(set) var accessory:Accessory?
         mutating func read(_ byte:UInt8)->Status? {
+            accessory=nil
             if byte==64 { line=[byte]; return nil }
             if line.isEmpty { return nil }
             if byte != 10 {
@@ -99,8 +123,8 @@ enum Pocket {
                 return nil
             }
             defer { line.removeAll(keepingCapacity:true) }
-            guard line.count==38,line[1]==72 else { return nil } // @H
-            var b:[UInt8]=[72]
+            guard line.count==38,line[1]==72 || line[1]==65 else { return nil }
+            var b:[UInt8]=[line[1]]
             for i in stride(from:2,to:38,by:2) {
                 guard let hi=digits.firstIndex(of:line[i]),let lo=digits.firstIndex(of:line[i+1]) else { return nil }
                 b.append(UInt8(hi*16+lo))
@@ -113,6 +137,13 @@ enum Pocket {
                 return n
             }
             guard word(3) != 0 else { return nil }
+            if b[0]==65 {
+                guard b[1]==1,b[2]&1 != 0,word(7) != 0,b[15]<=1 else { return nil }
+                let sense=b[2]&2 != 0
+                accessory=Accessory(challenge:word(3),session:word(7),sequence:word(11),
+                                    input:LightInput(canSense:sense,covered:sense && b[15]==1),counter:b[16])
+                return nil
+            }
             return Status(version:b[1],artwork:b[2],challenge:word(3),session:word(7),
                           sequence:word(11),screen:b[15],presses:b[16])
         }
