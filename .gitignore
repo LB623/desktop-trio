@@ -7,6 +7,7 @@
 /docs/*.mp4
 *.zip
 *.dtpatch
+*.trio
 *.dSYM/
 __pycache__/
 .venv/
