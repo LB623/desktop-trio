@@ -69,18 +69,34 @@ def table(path):
     return colors,matrix
 
 
-def predicted(raw,start,w,h,colors,matrix,lane):
+def predicted(raw,start,w,h,colors,matrix,lane,version):
     tag,extra,rare=struct.unpack_from('<BII',raw,start)
-    assert tag==5
     n=w*h
-    keys=np.frombuffer(raw,np.uint8,n,start+9)
+    if version==6:
+        assert tag==6
+        count,=struct.unpack_from('<I',raw,start+9)
+        packed=np.frombuffer(raw,np.uint8,(n+3)//4,start+13)
+        codes=((packed[:,None]>>np.arange(0,8,2,dtype=np.uint8))&3).ravel()
+        assert not codes[n:].any()
+        keys=codes[:n]
+        escapes=keys==3
+        assert count==escapes.sum()
+        offset=start+13+len(packed)
+        full=np.frombuffer(raw,np.uint8,count,offset)
+        assert np.all(full>=3)
+        keys[escapes]=full
+        offset+=count
+    else:
+        assert tag==5
+        keys=np.frombuffer(raw,np.uint8,n,start+9)
+        offset=start+9+n
     direct=(keys>=128)&(keys<160)
     extended=(keys>=160)&(keys<255)
     literal=keys==255
     assert extra==extended.sum() and rare==literal.sum()
     ranks=np.full(n,65535,dtype='<u2')
     ranks[direct]=keys[direct]-128
-    low=np.frombuffer(raw,np.uint8,extra,start+9+n)
+    low=np.frombuffer(raw,np.uint8,extra,offset)
     ranks[extended]=32+(keys[extended].astype('<u2')-160)*256+low
 
     # Resolve the horizontal chains together, then every lower pixel in
@@ -102,7 +118,7 @@ def predicted(raw,start,w,h,colors,matrix,lane):
     lanes=colors.shape[1]
     values=np.empty(n,dtype='<u4')
     values[~literal]=colors[ranks[~literal],lane]
-    values[literal]=np.frombuffer(raw,'<u4',rare*lanes,start+9+n+extra).reshape(rare,lanes)[:,lane]
+    values[literal]=np.frombuffer(raw,'<u4',rare*lanes,offset+extra).reshape(rare,lanes)[:,lane]
     out=np.empty((h,w),dtype='<u4')
     out[::2]=values[upper]
     out[1::2]=values[lower].reshape(h//2,w)
@@ -126,7 +142,9 @@ def reader(folder):
     import brotli
     sheet=json.loads(header.read_bytes())
     version=sheet['version']
-    assert (version,len(sheet['palette'])) in ((1,255),(2,2294),(3,8414),(4,0),(5,0))
+    assert (version,len(sheet['palette'])) in ((1,255),(2,2294),(3,8414),(4,0),(5,0),(6,0))
+    if version==6:
+        assert folder.name=='Pickup' and 'lane' in sheet
     assert all(0<=value<32768 for value in sheet['palette'])
     palette=np.array(sheet['palette']+[0],dtype='<u2')
     assert version!=3 or 'lane' in sheet
@@ -138,13 +156,14 @@ def reader(folder):
     if version>=4:
         colors,matrix=table(table_path(source))
         assert colors.shape[1]==(2 if 'lane' in sheet else 1)
-    assert ('shared' in sheet)==(version==5)
+    assert version==6 or ('shared' in sheet)==(version==5)
     shared=sheet.get('shared',0)
-    if version==5:
+    if 'shared' in sheet:
         assert 'lane' in sheet and type(shared) is int and 0<shared<len(sheet['pages'])
         bank=shared_bank(source)
         header=json.loads((bank/'pages.json').read_bytes())
-        assert header['version']==4 and header['lane']==0 and 'shared' not in header
+        assert header['version']==(6 if version==6 else 4) and header['lane']==0
+        assert header['palette']==[] and 'shared' not in header
         # A borrowed prefix must be an ordered subset of real source pages.
         available=iter(header['pages'])
         assert all(p in available for p in sheet['pages'][:shared])
@@ -185,7 +204,7 @@ def reader(folder):
         raw=page(p)
         n=w*h
         if version>=4:
-            return predicted(raw,start,w,h,colors,matrix,lane)
+            return predicted(raw,start,w,h,colors,matrix,lane,version)
         if raw[start]==0:
             return np.frombuffer(raw,np.uint8,4*n,start+1).reshape(h,w,4)
         if version==3 and raw[start]==4:
@@ -227,6 +246,10 @@ def inventory(original,release):
             folder=(release/path.parent).absolute()
             bank=classic(folder) if sheet.get('lane')==1 else folder
             expected.add(table_path(bank).relative_to(release.absolute()))
+            if sheet['version']==6 and bank!=folder:
+                assert (folder/'poses.bin').stat().st_size==0
+                assert dict(sheet,lane=0)==json.loads((bank/'pages.json').read_bytes())
+                assert (folder/'index.json').read_bytes()==(bank/'index.json').read_bytes()
     allowed={Path(name) for name in ('LICENSE','ARTWORK.md','AppIcon.icns')}
     missing=expected-actual
     extra=actual-expected-allowed

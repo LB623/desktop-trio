@@ -124,7 +124,19 @@ import Foundation
     static func main() throws {
         if CommandLine.arguments[1]=="--cache" {
             try checkCache(URL(fileURLWithPath:CommandLine.arguments[2]))
-            try checkShared(URL(fileURLWithPath:CommandLine.arguments[2]))
+            let root=URL(fileURLWithPath:CommandLine.arguments[2])
+            try checkShared(root)
+            for skin in ["dali","night"] {
+                let bank=try Frames(root.appendingPathComponent("v6/Toys/\(skin)/Pickup"))
+                let dark=skin=="night"
+                let rgba:[UInt8]=dark ? [3,4,5,16]:[0,1,2,15]
+                precondition(bank.pixels(0)==Data(Array(repeating:rgba,count:5).joined()))
+                precondition(bank.hit(0,4,0)==dark)
+                for bad in 1..<8 {
+                    precondition(bank.pixels(bad)==nil && !bank.hit(bad,0,0),"short code \(bad)")
+                }
+            }
+            print("PASS v6 paired short codes, masks, odd width and 14 malformed tiles")
             return
         }
         let original=URL(fileURLWithPath:CommandLine.arguments[1],isDirectory:true)

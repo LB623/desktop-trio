@@ -2,8 +2,15 @@ import SpriteKit
 
 struct Piece: Decodable {
     let name:String
-    let id,x,y:Int
+    private let number:UInt32
+    private let left,top:Int16
     let z:CGFloat
+    var id:Int { Int(number) }
+    var x:Int { Int(left) }
+    var y:Int { Int(top) }
+    private enum CodingKeys:String,CodingKey {
+        case name,number="id",left="x",top="y",z
+    }
 }
 
 private struct Tracks {

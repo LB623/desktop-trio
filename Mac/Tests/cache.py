@@ -67,3 +67,35 @@ for lane, folder in enumerate((classic, night)):
     header = dict(version=5, lane=lane, shared=2, pages=pages[::2] + local, palette=[])
     (folder / 'pages.json').write_text(json.dumps(header))
     (folder / 'index.json').write_bytes((source / 'index.json').read_bytes())
+
+# Low pairs are read first. One odd-width tile crosses the packed byte
+# boundary, including a literal whose transparent RGB must be preserved.
+root = work / 'v6'
+book = root / 'Characters/dali/neighbors.bin'
+book.parent.mkdir(parents=True)
+book.write_bytes(table.read_bytes())
+tile = struct.pack('<BIII', 6, 0, 1, 2) + bytes([228, 3, 128, 255]) + day + dark
+fixtures = [
+    tile,
+    bytes([5]) + tile[1:],                    # wrong tag
+    tile[:9] + struct.pack('<I', 9) + tile[13:],
+    tile[:14] + bytes([7]) + tile[15:],       # nonzero padding
+    tile[:15] + bytes([2]) + tile[16:],       # overlong symbol
+    tile[:14] + bytes([0]) + tile[15:],       # unused escape
+    tile[:-1],                                # truncated literal
+    tile[:1] + bytes([1]) + tile[2:],         # extended count
+]
+path = root / 'Toys/dali/Pickup'
+path.mkdir(parents=True)
+pages = []
+with (path/'poses.bin').open('wb') as stream:
+    for raw in fixtures:
+        compressed = brotli.compress(raw)
+        pages.append([stream.tell(), len(compressed), len(raw)])
+        stream.write(compressed)
+for lane, name in enumerate(('dali', 'night')):
+    folder = root/'Toys'/name/'Pickup'
+    folder.mkdir(parents=True, exist_ok=True)
+    header = dict(version=6, lane=lane, pages=pages, palette=[])
+    (folder/'pages.json').write_text(json.dumps(header))
+    (folder/'index.json').write_text(json.dumps([[i, 0, 5, 1] for i in range(len(pages))]))

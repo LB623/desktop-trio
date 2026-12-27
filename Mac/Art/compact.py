@@ -51,11 +51,11 @@ def shared_sources(root):
             yield base/'reply'/suffix,base/'catch'/suffix
 
 
-def shared_tiles(folder):
+def shared_tiles(folder,version):
     # Same dimensions, same pair of costumes, same colour table and
-    # byte-identical tag-5 data, including the literal RGBA exceptions.
+    # byte-identical tiles, including the literal RGBA exceptions.
     sheet = json.loads((folder/'pages.json').read_bytes())
-    assert sheet['version']==4 and sheet['lane']==0 and 'shared' not in sheet
+    assert sheet['version']==version and sheet['lane']==0 and 'shared' not in sheet
     pages = sheet['pages']
     blocks = [[] for _ in pages]
     for pg,start,w,h in json.loads((folder/'index.json').read_bytes()):
@@ -71,6 +71,20 @@ def shared_tiles(folder):
                 tiles[w,h,raw[start:end]] = (pg,start,w,h)
                 end = start
     return pages,tiles
+
+
+def short_codes(tile,n):
+    # Most predicted colours in a pickup are the first three neighbours.
+    # Pack four codes per byte, low pair first. Code 3 reads a full symbol.
+    # Preserve the order of extended palette entries and RGBA exceptions.
+    assert tile[0]==5
+    symbols = np.frombuffer(tile,'u1',n,9)
+    codes = np.zeros((n+3)//4*4,'u1')
+    np.minimum(symbols,3,out=codes[:n])
+    a,b,c,d = codes.reshape(-1,4).T
+    packed = a | (b<<2) | (c<<4) | (d<<6)
+    full = symbols[symbols>=3].tobytes()
+    return b'\6'+tile[1:9]+len(full).to_bytes(4,'little')+packed.tobytes()+full+tile[9+n:]
 
 
 def compatible(a,b):
@@ -167,7 +181,7 @@ def encode(source, target, quality=6, partner=None, book=None, shared=None):
     version,direct = (3,222) if partner else (2,246)
     if book:
         predict = neighbors.encoder(*book)
-        version = 4
+        version = 6 if partner and source.name=='Pickup' else 4
     else:
         slots = direct+(254-direct)*256
         palette,lookup = palette_for(banks,slots)
@@ -208,7 +222,7 @@ def encode(source, target, quality=6, partner=None, book=None, shared=None):
     entries = [None]*len(blocks)
     pages = []
     page = bytearray()
-    other,tiles = shared_tiles(shared) if shared else ([],{})
+    other,tiles = shared_tiles(shared,version) if shared else ([],{})
     matches = {}
     borrowed = {}
     budget = 0
@@ -236,6 +250,8 @@ def encode(source, target, quality=6, partner=None, book=None, shared=None):
             # RGBA composites verbatim, once if both outfits use the same art.
             if book:
                 tile = predict(planes,w,h)
+                if version==6:
+                    tile = short_codes(tile,w*h)
             elif all(np.all((pixels & 0x070707)==0x040404) for pixels in planes):
                 tile = indexed(planes,w,h)
             elif partner and not np.array_equal(*planes):
@@ -279,7 +295,7 @@ def encode(source, target, quality=6, partner=None, book=None, shared=None):
         if partner:
             sheet['lane'] = lane
         if borrowed:
-            sheet.update(version=5,shared=len(used))
+            sheet.update(version=6 if version==6 else 5,shared=len(used))
         dump(folder/'index.json',entries)
         dump(folder/'pages.json',sheet)
 
@@ -394,7 +410,7 @@ def compact(source,target,release=False):
               and len(groups[f])==len(groups[other])==2}
     jobs = [(group,quality,hashes[f],books.get(f),shared.get(f)) for f,group in groups.items()]
     with ProcessPoolExecutor(max_workers=min(3 if release else 6,os.cpu_count() or 2)) as pool:
-        # Read only finished v4 sources, also on incremental builds.
+        # Read only finished sources, also on incremental builds.
         list(pool.map(pack,(job for job in jobs if not job[-1])))
         list(pool.map(pack,(job for job in jobs if job[-1])))
 

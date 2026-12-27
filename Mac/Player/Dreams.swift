@@ -32,8 +32,20 @@ final class ToyTrackCache {
 struct ToyBook {
     struct Timing:Decodable { let branch,peak:Int }
     struct Pickup:Decodable {
-        struct Beat:Decodable { let parts:[Piece],hands:[Int] }
-        let start:[Int],steps:[Beat]
+        // Both palm anchors are always present. Decode the four local
+        // coordinates inline instead of retaining an array per gesture tick.
+        struct Hands:Decodable {
+            private let xy:SIMD4<Int16>
+            init(from decoder:Decoder) throws {
+                var row=try decoder.unkeyedContainer()
+                xy=try SIMD4(row.decode(Int16.self),row.decode(Int16.self),
+                             row.decode(Int16.self),row.decode(Int16.self))
+                guard row.isAtEnd else { throw CocoaError(.fileReadCorruptFile) }
+            }
+            subscript(_ i:Int)->Int { Int(xy[i]) }
+        }
+        struct Beat:Decodable { let parts:[Piece],hands:Hands }
+        let start:Hands,steps:[Beat]
     }
     let poses:Frames
     let release,extraRelease:[Pickup]
@@ -53,8 +65,8 @@ struct ToyBook {
         let tracks=try ToyTrackCache.read(path,&copies.pickup)
         guard let first=tracks["ordinary"],let extra=tracks["encore"],first.count==a.count,extra.count==b.count,
               (first+extra).allSatisfy({ track in
-                  track.start.count==4 && track.steps.count==8 && track.steps.allSatisfy { step in
-                      step.hands.count==4 && !step.parts.isEmpty && step.parts.allSatisfy {poses.order.indices.contains($0.id)}
+                  track.steps.count==8 && track.steps.allSatisfy { step in
+                      !step.parts.isEmpty && step.parts.allSatisfy {poses.order.indices.contains($0.id)}
                   }
               }) else { throw CocoaError(.fileReadCorruptFile) }
         self.poses=poses
