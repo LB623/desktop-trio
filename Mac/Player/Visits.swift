@@ -313,6 +313,10 @@ final class AirScene:SKScene {
         hide()
     }
     required init?(coder:NSCoder) { fatalError("Use init(resources:)") }
+    func firefly(_ time:Int,trail:Bool=false)->SKTexture {
+        let track=trail ? motes:wings
+        return lantern[track[time%track.count]]
+    }
     func hide() {
         showing=false
         parcel.isHidden=true
@@ -524,7 +528,7 @@ final class Visits {
     }
 
     private func bystander(_ actors:[VisitActor],_ p:VisitActor,_ q:VisitActor)->VisitActor? {
-        actors.first { $0.id=="aliu" && $0.stage.skin.visits?.reply != nil &&
+        actors.first { $0.id=="aliu" && $0.stage.palm==nil && $0.stage.skin.visits?.reply != nil &&
             Self.canReach($0.origin,from:p.origin,to:q.origin) }
     }
 

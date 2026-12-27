@@ -7,6 +7,8 @@ import AppKit
     private let menu=NSMenu()
     private let status=NSMenuItem()
     private var port:PocketPort?
+    var light:Pocket.LightInput? { port?.light }
+    var onDisconnect:()->Void = {}
     private var state:PocketPort.State?
     private var clock:Timer?
     private var activity:NSObjectProtocol?
@@ -25,6 +27,7 @@ import AppKit
         update(nil)
     }
     private func update(_ next:PocketPort.State?) {
+        if state == .connected && next != .connected { onDisconnect() }
         state=next
         if next != .connected { keepTime(false) }
         status.title=next?.title ?? "选你的 ESP32 串口连接"
@@ -56,6 +59,8 @@ import AppKit
             if live.hidden { title="桌面已收工，开工时继续同步" }
             else if live.actors.allSatisfy({ $0.role == .bunny || $0.role == .seal }) {
                 title="外接键点播醒着的小动物，轮流表演"
+            } else if live.scene == .solo,let light {
+                title=light.canSense ? "外接键轮流点播，萤火点亮时可用手罩住灯":"外接键轮流点播，萤火点亮后会自己飞回"
             } else if live.scene == .solo { title="外接键点播工友的拿手戏" }
             else { title="外接键点播，蛋弹起时再按可换人" }
             let help=menu.addItem(withTitle:title,action:nil,keyEquivalent:"")

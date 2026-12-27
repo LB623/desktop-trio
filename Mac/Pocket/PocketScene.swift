@@ -7,6 +7,7 @@ struct PocketScene {
     private let ids:[String:UInt8]
     private var lastSolo:String?
     private var lastFriend:String?
+    private weak var keeper:Stage?
 
     init(_ cast:Cast) {
         roster=cast.actors
@@ -16,7 +17,8 @@ struct PocketScene {
         })
     }
 
-    mutating func press(table:Theatre?,solos:[Stage],friends:[FriendStage]=[]) {
+    mutating func press(table:Theatre?,solos:[Stage],friends:[FriendStage]=[],
+                        visits:Visits?=nil,light:Pocket.LightInput?=nil) {
         if let table {
             if table.clock.choosing { table.nextHelmet() }
             else if table.canReact { table.ask(.hatch) }
@@ -36,13 +38,20 @@ struct PocketScene {
             playing.perform()
             return
         }
-        let ready=solos.filter { $0.availableForMoment && $0.skin.toy != nil }
+        let canOffer=light != nil && keeper?.palm==nil && visits?.engaged==false
+        let ready=solos.filter { ($0.availableForMoment && $0.skin.toy != nil) || (canOffer && $0.canLight) }
         guard !ready.isEmpty else { return }
         let i=ready.firstIndex { $0.actor.actorID==lastSolo } ?? -1
         let next=ready[(i+1)%ready.count]
-        next.perform()
+        if canOffer,next.canLight,let visits,let id=ids[next.actor.actorID],id>0,
+           solos.prefix(Pocket.capacity).contains(where:{$0===next}) {
+            next.releaseLight(visits.air)
+            keeper=next
+        } else { next.perform() }
         lastSolo=next.actor.actorID
     }
+
+    func disconnect() { keeper?.stopLight() }
 
     private func actor(_ a:ActorPackage)->Pocket.Actor? {
         guard let id=ids[a.actorID] else { return nil }
@@ -356,8 +365,48 @@ struct PocketScene {
         }
     }
 
+    private func projectLight(_ stage:Stage,_ palm:PalmLight,_ s:inout Pocket.Show) {
+        guard let i=s.actors.firstIndex(where:{$0.id==ids[stage.actor.actorID]}) else { return }
+        let actor=s.actors[i]
+        let d=actor.left ? -1:1
+        if let rgb=palm.light {
+            s.setLight(Pocket.RGB(r:rgb.0,g:rgb.1,b:rgb.2))
+            if palm.phase == .search,actor.move == .rest {
+                s.actors[i].move = .watch
+                s.actors[i].frame=Int(palm.age)%96
+                s.actors[i].duration=96
+            }
+            return
+        }
+        if palm.phase == .hand {
+            guard stage.toy.hasLantern else { return }
+            s.owners=1<<i
+            s.x=actor.x+11*d
+            s.y=12
+        } else {
+            let u=palm.progress
+            if palm.phase == .up {
+                s.x=actor.x+d*Int((11-4*u+4*sin(.pi*u*2)).rounded())
+                s.y=12-Int((10*u).rounded())
+            } else {
+                s.x=actor.x+d*Int((7+6*sin(.pi*u)*(1-u)).rounded())
+                s.y=2+Int((3*u).rounded())
+                if palm.phase == .brim { s.owners=1<<i }
+            }
+        }
+        s.x=max(3,min(124,s.x))
+        s.flightLeft=actor.left
+        s.prop = .star
+        s.focus=actor.id
+    }
+
     func snapshot(table:Theatre?,solos:[Stage],visits:Visits?=nil,friends:[FriendStage]=[],
-                  stopped:Bool=false)->Pocket.Show {
+                  stopped:Bool=false,light:Pocket.LightInput?=nil)->Pocket.Show {
+        if let keeper,let palm=keeper.palm {
+            if !stopped,table==nil,let light,solos.prefix(Pocket.capacity).contains(where:{$0===keeper}) {
+                if !keeper.playbackPaused { palm.sense(light.canSense && light.covered) }
+            } else { disconnect() }
+        }
         if stopped { return Pocket.Show(hidden:true) }
         var s=Pocket.Show()
         let cast=table==nil ? [] : Theatre.company
@@ -390,7 +439,9 @@ struct PocketScene {
         if let table { scene(table,&s) }
         else {
             s.slow=s.actors.allSatisfy(\.slow)
-            if visits?.playing == .firefly || extra.contains(where:{$0.toy.hasLantern}) {
+            if let keeper,let palm=keeper.palm {
+                projectLight(keeper,palm,&s)
+            } else if visits?.playing == .firefly || extra.contains(where:{$0.toy.hasLantern}) {
                 lantern(visits,solos,&s)
             } else if let visits { flight(visits,solos,&s) }
             if s.prop == .none,let carrier=extra.first(where:{ $0.actor.hasCrate && $0.boxOpacity>0 }) {

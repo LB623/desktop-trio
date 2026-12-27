@@ -46,6 +46,12 @@
 - **点播「今天谁带娃」**。蛋在安全帽上弹跳时，点一下大力、阿溜或老焦。星光会跟着你最后点的那个人。三顶帽子都有自己的结局，不选就轮流来。
 - **想安静一会儿**，选「全员午睡」或「收工」。桌面联动的各项开关也可以单独调整。
 
+## 掌心萤火
+
+[看小满放飞萤火虫](https://github.com/LB623/desktop-trio/releases/download/v1.50/desktop-trio-palm.mp4)。不用接硬件，在仓库根目录执行 `python3.11 ESP32/tools/palm.py`。按 `B` 放飞，灯亮后按 `D` 遮光，等小满转身寻找，再按 `F` 松开。用 `C` 试断连和恢复，`Q` 退出。需要 Xcode 命令行工具。
+
+终端演示使用简化的动作输入。[离屏影片](Mac/Tests/PalmFilm.swift)使用实际 Mac 场景、模拟按键和固件主循环。桌面版只有在设备声明灯光能力后，才会让「各自活动」中轮到点播的放飞者把光送到小灯。旧设备继续原来的点播。默认固件未给灯和光敏元件分配引脚，实物仍待验证。
+
 ## 接一块小屏
 
 **手边没板也能试。** 在仓库根目录运行 `python3.11 ESP32/tools/virtual.py`，先看自动演示，再按 `C` 停发，按 `3` 换成泡泡，等两秒后按 `C` 重连。按 `Q` 退出。需要 Xcode 命令行工具。[虚拟小屏操作说明](ESP32/固件说明.md#先玩虚拟小屏)
@@ -56,7 +62,7 @@
 
 目前针对原版 ESP32 和 KEYES ST7567A 模块做了离线联调，实物待验。第一次在 Mac 上运行 `python3.11 ESP32/tools/probe.py --find`，再只接主板。它会列出插入后新增的 USB 串口候选，不打开串口，也无法判断板型。
 
-按[首次接板说明](ESP32/固件说明.md#第一次接)核对芯片和容量。断电并确认[屏幕型号和电平](ESP32/固件说明.md#接线前核对电平)后再接屏。从 1.28 起需要图形版本 2 的[固件源码包](https://github.com/LB623/desktop-trio/releases/download/v1.30/desktop-trio-esp32-keyes-source.zip)。刷好固件，在应用菜单「口袋工地 · ESP32」里手动选择端口。串口传输角色、道具、按键和同步数据，具体范围见[串口协议](ESP32/PROTOCOL.md)。
+按[首次接板说明](ESP32/固件说明.md#第一次接)核对芯片和容量。断电并确认[屏幕型号和电平](ESP32/固件说明.md#接线前核对电平)后再接屏。从 1.28 起需要图形版本 2 的[固件源码包](https://github.com/LB623/desktop-trio/releases/download/v1.50/desktop-trio-esp32-keyes-source.zip)。刷好固件，在应用菜单「口袋工地 · ESP32」里手动选择端口。串口传输角色、道具、按键和同步数据，具体范围见[串口协议](ESP32/PROTOCOL.md)。
 
 如果接了外部按键，刷好固件后重新上电，看到 `USB` 就按住 1.2 秒。还没连接 Mac 应用时，小屏会自己演一遍「小满的彩蛋」。接入时，Mac 的当前画面会接手。各人的夜班装在小屏上以帽灯标记。
 
@@ -89,6 +95,7 @@ bash Mac/Player/build.sh
 
 - [Mac/Player](Mac/Player) 包含 AppKit 窗口、SpriteKit 场景、角色状态和桌面信号。可从 [Stage.swift](Mac/Player/Stage.swift) 的单人动作和 [Visits.swift](Mac/Player/Visits.swift) 的多人串门读起。
 - [Mac/Art](Mac/Art) 提供基础角色、道具和互动动作的绘制脚本。试着单独重绘大力喝咖啡的两种结局。
+- 构建 Mac 版后运行 `bash Mac/Tests/palm.sh`，核对手、萤火虫、小屏和模拟灯的时序。运行 `bash Mac/Tests/palm-film.sh` 生成主片和中断原片，需要绘图环境与 FFmpeg。
 - [Keepsakes.swift](Mac/Player/Keepsakes.swift) 按角色标识配对，出手和接触点从 [keepsakes.py](Mac/Art/keepsakes.py) 生成。运行 `bash Mac/Tests/gifts.sh` 离屏复现送礼、中断与模拟次日重逢。测试只使用内存中的记录和模拟日期。
 - [Friends.swift](Mac/Player/Friends.swift) 管理小动物动作和中断。[FriendWindows.swift](Mac/Player/FriendWindows.swift) 管理窗口、菜单和位置。构建好应用后，运行 `bash Mac/Tests/friends.sh --check` 核对名单、点击、拖拽和小屏。激活绘图环境、安装 FFmpeg 后，去掉 `--check` 可生成 66 秒双画面对照片。
 - 在完整仓库内运行 `bash ESP32/Tests/soak.sh 60`，用私有虚拟串口跑一分钟，核对 Mac 连接、固件主循环和模拟显存。省略时长会跑 61 分钟。将上一条完整对照片测试打印的输出目录作为参数传给 `bash ESP32/Tests/friend-film.sh`，可复现放大的小屏片段。测试不打开实体串口。

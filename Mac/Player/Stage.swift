@@ -37,6 +37,7 @@ final class Stage: SKScene {
     // A crate still waiting for room must not pull a fresh grab away from the cursor.
     var dragWide: Bool { !state.atHome || boxOpacity>0 }
     let toy=SoloToy()
+    private(set) var palm:PalmLight?
     let echoes=KeyEcho()
     let locator=Locator()
     let sparks=Sparks()
@@ -70,8 +71,32 @@ final class Stage: SKScene {
         state.canPlay && state.motion == .home && route == nil
     }
     var acceptsVisits:Bool {
-        !gathering && !playbackPaused && !state.sleeping && !state.sleepRequested &&
+        palm==nil && !gathering && !playbackPaused && !state.sleeping && !state.sleepRequested &&
         !state.dragging && !state.called && state.pointerEnabled && (skin.visits != nil || !skin.lantern.isEmpty)
+    }
+    var canLight:Bool {
+        visitReady && !state.expectingPartner && !state.watchingPlane && skin.lantern[.sender] != nil
+    }
+    func releaseLight(_ air:AirScene) {
+        guard canLight,let launch=skin.lantern[.sender] else { return }
+        clearSparks()
+        let light=PalmLight(air:air,socket:launch.socket,left:state.facingLeft)
+        palm=light
+        cast.addChild(light)
+        state.expectingPartner=true
+        nextPlay=max(nextPlay,state.time+9)
+        toy.begin(launch.book,role:.sender,visit:.firefly)
+        presentPose()
+    }
+    func stopLight() {
+        guard let light=palm else { return }
+        state.expectingPartner=false
+        state.paperSight=nil
+        state.face(left:light.left)
+        if light.phase == .hand && toy.role == .sender { toy.withdraw(skin) }
+        light.removeFromParent()
+        palm=nil
+        nextPlay=max(nextPlay,state.time+6)
     }
     func beginVisit(_ role:VisitRole,of kind:Visit?=nil,at time:Double=0) {
         guard let book=skin.visitClip(role,for:kind)?.book else { return }
@@ -107,6 +132,10 @@ final class Stage: SKScene {
     var onTurn: () -> Void = {}
 
     func face(left: Bool) {
+        if let palm {
+            if left==palm.left { return }
+            stopLight()
+        }
         state.face(left:left)
     }
     func cancelRelocation() {
@@ -123,6 +152,7 @@ final class Stage: SKScene {
         }
         cancelRelocation()
         guard from != to else { return }
+        stopLight()
         route=(from,to)
         state.relocating=true
     }
@@ -222,6 +252,7 @@ final class Stage: SKScene {
     // outfit cancels a pending change. No input, motion or clock is reset.
     @discardableResult func wear(_ skinID: String) -> Bool {
         guard let next=actor.skin(skinID) else { return false }
+        if palm != nil,next.lantern[.sender] == nil { stopLight() }
         waiting=next.skinID==skin.skinID ? nil : next
         requiresRelease = skin.rig != next.rig || skin.atlas.anchors != next.atlas.anchors
         presentPose()
@@ -289,7 +320,7 @@ final class Stage: SKScene {
     // A double click can follow a short single-tap reaction. Keep just one
     // request, and begin it after the planted frame rather than cutting a pose.
     func perform() {
-        guard !gathering,skin.toy != nil,!state.dragging,!state.relocating,state.atHome else { return }
+        guard palm==nil,!gathering,skin.toy != nil,!state.dragging,!state.relocating,state.atHome else { return }
         clearSparks()
         if playbackPaused { pause(false) }
         if toy.playing { toy.boost();return }
@@ -299,6 +330,7 @@ final class Stage: SKScene {
     }
     func sleep(delay:Int=0) {
         guard !gathering else { return }
+        stopLight()
         manualNap=true
         clearSparks()
         echoes.clear()
@@ -313,6 +345,7 @@ final class Stage: SKScene {
         dream.dismiss()
     }
     func prepareToGather() {
+        stopLight()
         echoes.clear()
         clearSparks()
         gathering=true
@@ -345,7 +378,7 @@ final class Stage: SKScene {
         clearSparks()
         nextPlay=max(nextPlay,state.time+8)
         pressPoint=point
-        tapEligible=state.canTap && !playbackPaused
+        tapEligible=state.canTap && !playbackPaused && palm==nil
         moved=false
         if !playbackPaused {
             dream.dismiss()
@@ -370,6 +403,7 @@ final class Stage: SKScene {
             cancelRelocation()
             moved=true
             pendingToy=false
+            if !playbackPaused { stopLight() }
             if toy.playing && !playbackPaused { toy.interrupt(); presentPose() }
             if !playbackPaused { state.beginDrag() }
         }
@@ -512,6 +546,7 @@ final class Stage: SKScene {
     private(set) var playbackPaused = false
 
     func resetForRest() {
+        stopLight()
         dismissLocator()
         clearSparks()
         manualNap=false
@@ -577,6 +612,11 @@ final class Stage: SKScene {
         if !state.sleeping && !state.sleepRequested { manualNap=false }
 
         let elapsed=min(1,max(0,dt*clip.fps))*(state.slow ? 0.5 : 1)
+        defer {
+            if let palm,!palm.advance(dt*clip.fps>=0.75 ? (state.slow ? 0.5 : 1) : elapsed,in:self) {
+                stopLight()
+            }
+        }
         dream.releaseFrame(elapsed)
         toy.settle(dt*clip.fps>=0.75 ? (state.slow ? 0.5 : 1) : elapsed)
         if toy.playing {

@@ -198,7 +198,8 @@ struct Cast {
                     if FileManager.default.fileExists(atPath:visits.path) { skin.visits=try VisitClips(visits,copies) }
                     let lamp=resources.appendingPathComponent("Lantern").appendingPathComponent(key)
                     if FileManager.default.fileExists(atPath:lamp.path) {
-                        let sender=entry.characterID==Visit.firefly.sender
+                        // The action pack supplies the socket, independent of the cast name.
+                        let sender=FileManager.default.fileExists(atPath:lamp.appendingPathComponent("send/socket.json").path)
                         skin.lantern[sender ? .sender:.receiver]=try VisitClips.Clip(lamp.appendingPathComponent(sender ? "send":"catch"),copies)
                         skin.lantern[sender ? .reply:.retort]=try VisitClips.Clip(lamp.appendingPathComponent("reply"),copies)
                     }

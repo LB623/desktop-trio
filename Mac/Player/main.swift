@@ -103,6 +103,7 @@ private final class Player: NSObject {
 
     func leave() {
         release(cancel:true)
+        stage.stopLight()
         stage.dismissLocator()
         stage.echoes.clear()
         stage.clearSparks()
@@ -694,14 +695,16 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self,!self.rest.friendsStopped,self.play != nil else { return Pocket.Show(hidden:true) }
             return self.projection.snapshot(table:self.solo || self.friends.only ? nil : self.play,
                 solos:self.friends.only ? [] : self.players.filter(\.active).map(\.stage),
-                visits:self.friends.only ? nil : self.visits,friends:self.friends.active)
+                visits:self.friends.only ? nil : self.visits,friends:self.friends.active,light:self.pocket?.light)
         },press:{ [weak self] in
             guard let self,!self.rest.friendsStopped,self.grab==nil,self.waiting==nil,self.queued==nil,
                   self.afterSplit.isEmpty,!self.visits.engaged else { return }
             self.projection.press(table:self.solo || self.friends.only ? nil : self.play,
-                solos:self.friends.only ? [] : self.players.filter(\.active).map(\.stage),friends:self.friends.active)
+                solos:self.friends.only ? [] : self.players.filter(\.active).map(\.stage),friends:self.friends.active,
+                visits:self.visits,light:self.pocket?.light)
             self.pocket?.refresh()
         })
+        display.onDisconnect={ [weak self] in self?.projection.disconnect() }
         pocket=display
         menu.addItem(display.item)
         show.surprises = !prefs.bool(forKey:"Events.noSurprises")
