@@ -2,7 +2,7 @@
 
 住在 Mac 桌面边上的像素小伙伴。你敲键盘，大力、阿溜和老焦掏出小键盘跟打。小满捧着一只萤火虫来串门。窗边还有垂耳兔奶糖和小海豹泡泡。卷角云羊绵绵和邮差蓝鹊啾啾，刚在这里开了间云朵邮局。
 
-[下载 Mac 版](https://github.com/LB623/desktop-trio/releases/latest) · [看 34 秒星星玩具铺](https://github.com/LB623/desktop-trio/releases/download/v2.6/desktop-trio-toys.mp4) · [往期演示](#往期演示) · [接一块小屏](#接一块小屏) · [从源码构建](#从源码构建) · [授权范围](#授权范围)
+[下载 Mac 版](https://github.com/LB623/desktop-trio/releases/latest) · [看 44 秒河畔茶楼](https://github.com/LB623/desktop-trio/releases/download/v2.7/desktop-trio-tea.mp4) · [往期演示](#往期演示) · [接一块小屏](#接一块小屏) · [从源码构建](#从源码构建) · [授权范围](#授权范围)
 
 [![大力、阿溜、老焦和小满与垂耳兔奶糖、小海豹泡泡站在窗台上](docs/cover.png)](https://github.com/LB623/desktop-trio/releases/download/v1.30/desktop-trio-preview.mp4)
 
@@ -10,9 +10,9 @@
 
 适用于 Apple Silicon 和 macOS 13 及以上。在发行页选择 `desktop-trio-版本号-macOS-arm64.zip`，解压后打开「底下那仨」。应用只做了本地签名，未经 Apple 公证，系统可能阻止直接打开。也可以在自己的 Mac 上从源码构建。
 
-2.6 完整 ZIP 为 **82.01 MiB**，解压后的文件合计 104.76 MiB。2.0 的两个数字分别是 789.4 和 917.3 MiB。内置角色、日夜装、拖拽过渡和离线工坊都在。首次使用无需联网补下载素材。已有的个人作品继续用原来的存档。
+2.7 完整 ZIP 为 **82.03 MiB**，解压后的文件合计 104.84 MiB。2.0 的两个数字分别是 789.4 和 917.3 MiB。内置角色、日夜装、拖拽过渡和离线工坊都在。首次使用无需联网补下载素材。已有的个人作品继续用原来的存档。
 
-2.6 把工友拎起动作整理成表，按到哪一刻，就展开那一段。2× 离屏运行 60 秒，围桌三人物理占用 61.44 MiB，八人 76.45 MiB。八人整轮物理峰值均值 92.20 MiB，第 60 秒 RSS 为 139.55 MiB。带对照画面的压力测试占用更高。实机窗口与能耗待验。详见[场景与测量方法](Mac/RELEASE.md#按需读动作)。
+2.7 围桌打牌时，重用已经画过的动作。同一段 60 秒表演，进程 CPU 用时从 31.96 秒降至 7.96 秒。2× 离屏运行 60 秒，围桌三人物理占用 59.92 MiB，八人 78.52 MiB。八人整轮物理峰值均值 93.70 MiB，第 60 秒 RSS 为 141.70 MiB。带对照画面的压力测试占用更高。实机窗口与能耗待验。详见[场景与测量方法](Mac/RELEASE.md#围桌少重画)。
 
 只想留几位窗边朋友，可以先邀请伙伴，在「窗边朋友」选「只看小动物」，再退出重开。从 2.2 开始，窗边朋友在 2× 显示器上直接提交原尺寸图像。恢复这种名单时，等你叫回工友才创建工友的独立场景和窗口。其他倍率沿用 SpriteKit。2.1 到 2.2，四位窗边朋友活动一分钟，同机离屏进程物理占用均值从 210.0 降至 81.4 MiB。实机窗口、系统合成、工友同场和送礼飞行时的占用不同，详见[测试范围](Mac/RELEASE.md#窗边角色的内存与画面)。
 
@@ -109,7 +109,7 @@ bash Mac/fetch-resources.sh
 bash Mac/Player/build.sh
 ```
 
-第一条脚本在 `Mac/Art/.venv` 内安装绘制依赖，生成中间图集和压缩后的运行素材。第二条生成 `Mac/底下那仨.app`，不会启动应用。修改 Swift 后只需重跑最后一条命令。日常构建优先节省绘制和压缩时间。想生成 2.6 的小体积版本，从干净目录用 `bash Mac/fetch-resources.sh --release` 代替第一条构建命令。首次另取固定版本的 Skia 开发文件和静态库，详见[发布与增量更新](Mac/RELEASE.md)。
+第一条脚本在 `Mac/Art/.venv` 内安装绘制依赖，生成中间图集和压缩后的运行素材。第二条生成 `Mac/底下那仨.app`，不会启动应用。修改 Swift 后只需重跑最后一条命令。日常构建优先节省绘制和压缩时间。想生成 2.7 的小体积版本，从干净目录用 `bash Mac/fetch-resources.sh --release` 代替第一条构建命令。首次另取固定版本的 Skia 开发文件和静态库，详见[发布与增量更新](Mac/RELEASE.md)。
 
 在已经生成素材的仓库里，也可以[独立构建一只窗边朋友](Mac/RELEASE.md#单角色体验版)。
 
@@ -138,6 +138,8 @@ bash Mac/Player/build.sh
 本版只做过离屏验证。真实桌面的点击穿透、全屏和双屏表现、耗电及实际帧率仍待实机验证。
 
 ## 往期演示
+
+[看 34 秒星星玩具铺](https://github.com/LB623/desktop-trio/releases/download/v2.6/desktop-trio-toys.mp4)
 
 [看 35 秒雪山缆车站](https://github.com/LB623/desktop-trio/releases/download/v2.5/desktop-trio-station.mp4) · [看 34 秒夜市开张了](https://github.com/LB623/desktop-trio/releases/download/v2.4/desktop-trio-fair.mp4) · [看 36 秒屋顶值班记](https://github.com/LB623/desktop-trio/releases/download/v2.3/desktop-trio-shift.mp4)
 

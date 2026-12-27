@@ -2,9 +2,9 @@
 
 主仓库保留程序、绘制脚本、测试和封面。安装包、完整图集和离屏验收原片留在 Git 之外。发布用 [GitHub Releases](https://github.com/LB623/desktop-trio/releases)。以下命令在仓库根目录执行。
 
-2.6 的 Mac 包沿用 2.0 的工坊和固件。工坊位于 `Mac/Studio/Studio.html`。构建时随 Mac 应用签名。独立附件 `desktop-trio-studio.zip` 收录同一 HTML、工坊说明、LICENSE、ARTWORK.md 和两份经核对的原创示例 `sprig.trio` 与 `tuque.trio`。个人项目和原图不进入仓库或安装包。离屏验收方法见[验证说明](../README.md#看代码和验证)。
+2.7 的 Mac 包沿用 2.0 的工坊和固件。工坊位于 `Mac/Studio/Studio.html`。构建时随 Mac 应用签名。独立附件 `desktop-trio-studio.zip` 收录同一 HTML、工坊说明、LICENSE、ARTWORK.md 和两份经核对的原创示例 `sprig.trio` 与 `tuque.trio`。个人项目和原图不进入仓库或安装包。离屏验收方法见[验证说明](../README.md#看代码和验证)。
 
-首页为每支演示固定对应的发行版本。2.6 用 `desktop-trio-toys.mp4`。2.5 用 `desktop-trio-station.mp4`。2.4 用 `desktop-trio-fair.mp4`。2.3 用 `desktop-trio-shift.mp4`。2.2 用 `desktop-trio-window.mp4`。独立奶糖预览与上版逐字节相同，沿用 2.1 的附件。2.1 用 `desktop-trio-light.mp4` 和 `desktop-trio-bunny.mp4`。2.0 的换图演示用 `desktop-trio-personal.mp4`。1.60 的云朵邮局用 `desktop-trio-post.mp4`。1.50 的掌心萤火用 `desktop-trio-palm.mp4`。1.40 的隔天回礼用 `desktop-trio-gifts.mp4`。其余三支基础演示沿用 1.30 附件。窗边朋友与小屏对照片用 `desktop-trio-preview.mp4`，工友小剧场用 `desktop-trio-workers.mp4`，小屏放大演示用 `desktop-trio-lcd.mp4`。发布前按[验证说明](../README.md#看代码和验证)重放，确认影片与当前程序一致，再核对附件名和校验值。
+首页为每支演示固定对应的发行版本。2.7 用 `desktop-trio-tea.mp4`。2.6 用 `desktop-trio-toys.mp4`。2.5 用 `desktop-trio-station.mp4`。2.4 用 `desktop-trio-fair.mp4`。2.3 用 `desktop-trio-shift.mp4`。2.2 用 `desktop-trio-window.mp4`。独立奶糖预览与上版逐字节相同，沿用 2.1 的附件。2.1 用 `desktop-trio-light.mp4` 和 `desktop-trio-bunny.mp4`。2.0 的换图演示用 `desktop-trio-personal.mp4`。1.60 的云朵邮局用 `desktop-trio-post.mp4`。1.50 的掌心萤火用 `desktop-trio-palm.mp4`。1.40 的隔天回礼用 `desktop-trio-gifts.mp4`。其余三支基础演示沿用 1.30 附件。窗边朋友与小屏对照片用 `desktop-trio-preview.mp4`，工友小剧场用 `desktop-trio-workers.mp4`，小屏放大演示用 `desktop-trio-lcd.mp4`。发布前按[验证说明](../README.md#看代码和验证)重放，确认影片与当前程序一致，再核对附件名和校验值。
 
 ## 用补丁升级
 
@@ -99,6 +99,32 @@ python3 -B Tests/indexcheck.py prepare "$old" "$work"
 swiftc -swift-version 5 -O -parse-as-library Player/Frames.swift Tests/IndexChecks.swift -o "$work/index-check"
 python3 -B Tests/indexcheck.py run "$old" "$work"
 ```
+
+## 围桌少重画
+
+围桌打牌时，播放器按部件对齐两次姿势，保存发生变化的像素位置和四个通道的差值。只对重复出牌的动作启用。每份图集有独立标识，同一个编号换了人或衣服也不会借用旧图。缺少对应的前一张图、跳过动作或系统收回数据时，按原指令重画。包含全透明处的颜色，原始帧数与显示节奏不变。
+
+生成差分有一次性成本。取最初 180 帧，进程 CPU 用时从 1.596 增至 1.741 秒，P95 从 3.139 增至 3.312 毫秒。第 181 至 360 帧从 1.598 降至 0.565 CPU 秒。最后 180 帧从 1.620 降至 0.316 CPU 秒。
+
+进程内最多保留 9 页可回收数据，每页 512 KiB，另有最多 512 KiB 的前一拍图像。索引、纹理和解码临时空间另计。退出围桌后清掉这些数据，未完成的旧任务不能重新填入。第 900 拍离场后整段 30 秒内页数、压缩数据和前一拍图像均为零。
+
+独立复核覆盖 184 库、12,320 个样本，另对两套衣服的正常及中断动作逐字节核对 17,418 个图层。连续换装、离席、跨时钟和返回共 3,961 帧。正常及模拟强制回收的完整画面摘要与 2.6 一致。并发录制离屏演示和比对图集时，两组分别有 29 和 10 帧超过 16.67 毫秒，最慢 91.37 毫秒。停掉并行负载后再跑同一流程，分别有 0 和 0 帧超时，最慢 8.23 毫秒。强制回收后首拍 1.13 毫秒，连续回收的 20 拍中最慢 5.62 毫秒。
+
+2.6 和 2.7 在同一台 Mac 按旧、新、新、旧交替跑，每轮用独立进程，2× 离屏按每秒 60 帧推进。内存取场景第 60 秒，单位 MiB。物理占用用 macOS 的 `phys_footprint`。P95 为前 60 秒第 95 百分位帧耗时，单位毫秒。CPU 秒为同段进程用时，含画面和小屏核对。各取两轮均值，首帧另计。
+
+| 工友和窗边朋友 | 物理占用 2.6 → 2.7 | RSS 2.6 → 2.7 | P95 2.6 → 2.7 | CPU 秒 2.6 → 2.7 |
+| --- | ---: | ---: | ---: | ---: |
+| 单个工友 | 49.02 → 49.84 | 93.54 → 94.40 | 3.00 → 2.98 | 4.76 → 4.73 |
+| 围桌三人 | 63.37 → 59.92 | 101.61 → 102.16 | 3.87 → 2.90 | 31.96 → 7.96 |
+| 分开的四位工友 | 73.54 → 70.92 | 121.50 → 118.89 | 3.43 → 3.41 | 17.43 → 17.36 |
+| 围桌、小满和两位朋友 | 77.16 → 75.51 | 125.85 → 128.26 | 4.70 → 3.51 | 40.77 → 15.01 |
+| 分开的四位工友和四位朋友 | 79.23 → 78.52 | 142.39 → 141.70 | 3.57 → 3.54 | 20.09 → 19.97 |
+
+2.7 五组活动期间最慢一帧 15.28 毫秒，超过 16.67 毫秒共 0 帧。八人冷启动首帧均值 334.01 → 329.44 毫秒。六人和八人组还要经过 20 次离开和重返，再活动 30 秒。八人结束时物理占用 80.93 → 83.67 MiB，全程峰值均值 91.17 → 93.70 MiB。奶糖独立版沿用 2.6 的签名包与同版报告。
+
+另跑两轮带对照画面的压力测试，12,496 帧的 BGRA、点击采样、事件、时钟和模拟小屏摘要均与 2.6 一致。绘制最慢 13.85 毫秒，含读回最慢 14.00 毫秒。对照和采样会额外占用内存，此项物理峰值 248.20 MiB。实机窗口、系统合成、耗电和 ESP32 实物待验。
+
+在仓库根目录运行 `bash Mac/Tests/pose-check.sh` 比对解码、换装和强制回收。运行 `bash Mac/Tests/work-film.sh --teahouse` 复演 44 秒河畔茶楼。省略参数可以复演雪山缆车站。
 
 ## 图集与体积
 
