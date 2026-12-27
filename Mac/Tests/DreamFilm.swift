@@ -165,6 +165,10 @@ private final class PlayerRig {
 }
 
 private func film(_ cast:Cast,_ mode:String,to url:URL) throws {
+#if TRIO_LIFT_FILM
+    let projection=PocketScene(cast)
+    var packets=Data()
+#endif
     let factor=mode.hasSuffix("half") ? 2 : 1
     let name=factor==2 ? String(mode.dropLast(4)) : mode
     check(["basic","night","boost","dream","pull"].contains(name),"unknown mode \(mode)")
@@ -320,6 +324,12 @@ private func film(_ cast:Cast,_ mode:String,to url:URL) throws {
             let cue=events.joined(separator:"+")
             csv+="\(i),\(tick),\(Double(i)/60),\(elapsed),\(edge),\(cue),\(route),"
             csv+=group.map { $0.snapshot + (pulling ? $0.pullSnapshot : "") }.joined(separator:",")+"\n"
+#if TRIO_LIFT_FILM
+            let show=projection.snapshot(table:nil,solos:group.map { $0.stage },pageTime:Double(i)/60)
+            check(show.actors.count==group.count,"lost an actor on the pocket display")
+            packets.append(contentsOf:Pocket.packet(show,challenge:701,session:23,
+                                                    sequence:UInt32(i+1),tick:UInt32(i)))
+#endif
             FileHandle.standardOutput.write(raw)
         }
     }
@@ -336,6 +346,9 @@ private func film(_ cast:Cast,_ mode:String,to url:URL) throws {
             check(r.samples==Set(r.stage.skin.toy!.ordinary.indices) && !r.stage.toy.playing,"\(r.id) missing frames")
         }
     }
+#if TRIO_LIFT_FILM
+    try packets.write(to:url.deletingPathExtension().appendingPathExtension("packets"))
+#endif
     try csv.write(to:url,atomically:true,encoding:.utf8)
 }
 
