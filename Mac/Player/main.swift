@@ -317,7 +317,7 @@ private final class Player: NSObject {
         }
     }
 
-    func controls(in menu: NSMenu) {
+    func controls(in menu: NSMenu, portraits:[String:NSImage]) {
         func add(_ action: Selector, _ title: String, to entry: NSMenuItem = NSMenuItem()) {
             entry.title = title
             entry.action = action
@@ -333,9 +333,7 @@ private final class Player: NSObject {
             let entry=NSMenuItem(title:skin.title,action:#selector(changeSkin(_:)),keyEquivalent:"")
             entry.target=self
             entry.representedObject=skin.skinID
-            if let portrait=CrewMember.portrait(skin) {
-                entry.image=NSImage(cgImage:portrait,size:NSSize(width:26,height:22))
-            }
+            entry.image=portraits[skin.skinID]
             wardrobe.addItem(entry)
         }
         look.submenu=wardrobe
@@ -585,6 +583,7 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var players=[Player]()
     private var status:NSStatusItem!
     private var loading:Cast?
+    private var parked:(Cast,CrewPlan)?
     private var play:Theatre!
     private var stage:SKView!
     private var panel:Overlay!
@@ -642,6 +641,13 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
             visits.automatic = !prefs.bool(forKey:"Visits.manualOnly")
             play=try Theatre(resources:resources,cast:cast,caught:prefs.integer(forKey:countKey),
                              completed:prefs.integer(forKey:tripKey))
+            // FriendDesk verifies the saved selection. A missing visitor must
+            // still fall back to the workers, even with an old "only" flag.
+            friends=FriendDesk(resources)
+            if friends.only {
+                present(cast)
+                return
+            }
             loading=cast
             SKTexture.preload(cast.pages) { [weak self] in
                 DispatchQueue.main.async {
@@ -657,16 +663,12 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func present(_ cast:Cast) {
-        let area=soloArea ?? .zero
         let menu=NSMenu()
         menu.delegate=self
         menu.autoenablesItems=false
         hint.isEnabled=false
         func add(_ item:NSMenuItem,_ title:String,_ action:Selector,_ parent:NSMenu?=nil) {
-            item.title=title
-            item.action=action
-            item.target=self
-            (parent ?? menu).addItem(item)
+            self.add(item,title,action,parent ?? menu)
         }
         add(pauseWork,"收工",#selector(toggleRest))
         add(snooze,"全员午睡",#selector(sleepAll))
@@ -675,7 +677,6 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
         roster.autoenablesItems=false
         crew.submenu=roster
         menu.addItem(crew)
-        friends=FriendDesk(Bundle.main.resourceURL!)
         friends.neighbors={ [weak self] in
             guard let self,!self.rest.stopped else { return [] }
             var taken=self.players.filter(\.active).map(\.occupied)
@@ -779,6 +780,61 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
             let keys=Preferences(actorID:actor.actorID,characterID:actor.characterID)
             return prefs.object(forKey:keys.active) as? Bool
         }
+        solo=plan.solo
+        if friends.only { parked=(cast,plan) }
+        else { installCrew(cast,plan) }
+        menu.addItem(.separator())
+        menu.addItem(hint)
+        add(NSMenuItem(),"退出底下那仨",#selector(quit))
+        status=NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
+        status.button?.image=NSImage(systemSymbolName:"figure.2",accessibilityDescription:"底下那仨")
+        status.button?.title="那仨"
+        status.button?.imagePosition = .imageLeading
+        status.button?.toolTip="底下那仨 · 从工友名单选人，或在窗边朋友里叫小动物来"
+        status.menu=menu
+        play.changed={ [weak self] n in
+            guard let self else { return }
+            self.prefs.set(n,forKey:self.countKey)
+        }
+        play.finished={ [weak self] in
+            DispatchQueue.main.async { self?.separate() }
+        }
+        play.progress={ [weak self] n in
+            guard let self else { return }
+            self.prefs.set(n,forKey:self.tripKey)
+        }
+        inputs.breakChanged={ [weak self] in self?.setRest($0,$1) }
+        inputs.sample={ [weak self] now,reading in
+            guard let self,!self.rest.stopped else { return }
+            let free=self.waiting==nil && self.grab==nil && self.afterSplit.isEmpty
+            let table:Theatre?=self.solo ? nil : self.play
+            let solos=self.solo ? self.players.filter(\.active).map(\.stage) : []
+            if let cue=self.queued,self.solo,!self.canRehearse(cue,wake:false) { self.queued=nil }
+            if let cue=self.queued,free,self.show.preview(cue,table:table,solos:solos) { self.queued=nil }
+            self.play.input(now:now,keys:nil,supply:nil,available:free && !self.solo && self.queued==nil)
+            self.show.sample(reading,now:now,table:table,solos:solos,free:free && self.queued==nil)
+        }
+        inputs.folderChanged={ [weak self] in self?.play.forgetFolder() }
+        inputs.cargo={ [weak self] in self?.play.arrive($0) }
+        if friends.only { rest.set(.friendsOnly,true);inputs.suspend(true) }
+        inputs.start()
+        if !rest.stopped { resume() }
+        friends.suspend(rest.friendsStopped)
+        menuNeedsUpdate(menu)
+    }
+
+    private func add(_ item:NSMenuItem,_ title:String,_ action:Selector,_ parent:NSMenu) {
+        item.title=title
+        item.action=action
+        item.target=self
+        parent.addItem(item)
+    }
+
+    // Resource and story validation already ran. Only build the individual
+    // scenes, menu images and controls when their owner is first requested.
+    private func installCrew(_ cast:Cast,_ plan:CrewPlan) {
+        let area=soloArea ?? .zero
+        let roster=crew.submenu!,house=stageSettings.submenu!
         for actor in cast.actors {
             let spot:[String:CGFloat]=["dali":-Placement.spacing,"aliu":0,"laojiao":Placement.spacing]
             let initial:Placement
@@ -818,14 +874,14 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
             for item in [entry,locate,toggle,only] { item.representedObject=actor.actorID }
             let settings=detail.addItem(withTitle:"动作与设置",action:nil,keyEquivalent:"")
             let controls=NSMenu()
-            player.controls(in:controls)
-            settings.submenu=controls
             var portraits=[String:NSImage]()
             for skin in actor.skins {
                 if let face=CrewMember.portrait(skin) {
                     portraits[skin.skinID]=NSImage(cgImage:face,size:NSSize(width:26,height:22))
                 }
             }
+            player.controls(in:controls,portraits:portraits)
+            settings.submenu=controls
             let costume=NSMenuItem()
             if Theatre.company.contains(actor.characterID),actor.skin("night") != nil {
                 add(costume,actor.name+"换装",#selector(outfit(_:)),house)
@@ -840,22 +896,12 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
         roster.addItem(.separator())
         add(shift,"当班工友换装",#selector(outfit(_:)),roster)
         add(everyone,"全员上场 · 各自活动",#selector(selectCrew(_:)),roster)
-        menu.addItem(.separator())
-        menu.addItem(hint)
-        add(NSMenuItem(),"退出底下那仨",#selector(quit))
-        status=NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
-        status.button?.image=NSImage(systemSymbolName:"figure.2",accessibilityDescription:"底下那仨")
-        status.button?.title="那仨"
-        status.button?.imagePosition = .imageLeading
-        status.button?.toolTip="底下那仨 · 从工友名单选人，或在窗边朋友里叫小动物来"
-        status.menu=menu
-        play.changed={ [weak self] n in
-            guard let self else { return }
-            self.prefs.set(n,forKey:self.countKey)
-        }
-        play.finished={ [weak self] in
-            DispatchQueue.main.async { self?.separate() }
-        }
+        Workwear.restore(players.map(\.stage),at:play)
+        if solo { play.rest(detached:true) }
+    }
+
+    private func installTable() {
+        guard panel==nil else { return }
         stage=SKView(frame:CGRect(origin:.zero,size:Theatre.points))
         stage.allowsTransparency=true
         stage.disableDepthStencilBuffer=true
@@ -876,32 +922,7 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
         container.addSubview(stage)
         container.addSubview(surface)
         panel.contentView=container
-        Workwear.restore(players.map(\.stage),at:play)
-        panel.setFrameOrigin(center)
-        solo=plan.solo
-        play.install(in:stage,solo:solo,friendsOnly:friends.only)
-        play.progress={ [weak self] n in
-            guard let self else { return }
-            self.prefs.set(n,forKey:self.tripKey)
-        }
-        inputs.breakChanged={ [weak self] in self?.setRest($0,$1) }
-        inputs.sample={ [weak self] now,reading in
-            guard let self,!self.rest.stopped else { return }
-            let free=self.waiting==nil && self.grab==nil && self.afterSplit.isEmpty
-            let table:Theatre?=self.solo ? nil : self.play
-            let solos=self.solo ? self.players.filter(\.active).map(\.stage) : []
-            if let cue=self.queued,self.solo,!self.canRehearse(cue,wake:false) { self.queued=nil }
-            if let cue=self.queued,free,self.show.preview(cue,table:table,solos:solos) { self.queued=nil }
-            self.play.input(now:now,keys:nil,supply:nil,available:free && !self.solo && self.queued==nil)
-            self.show.sample(reading,now:now,table:table,solos:solos,free:free && self.queued==nil)
-        }
-        inputs.folderChanged={ [weak self] in self?.play.forgetFolder() }
-        inputs.cargo={ [weak self] in self?.play.arrive($0) }
-        if friends.only { rest.set(.friendsOnly,true);inputs.suspend(true) }
-        inputs.start()
-        if !rest.stopped { resume() }
-        friends.suspend(rest.friendsStopped)
-        menuNeedsUpdate(menu)
+        play.install(in:stage,solo:false,friendsOnly:false)
     }
 
     func applicationWillTerminate(_ notification:Notification) {
@@ -1010,9 +1031,9 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
         poll=nil
         grab=nil
         waiting=nil
-        panel.ignoresMouseEvents=true
-        panel.orderOut(nil)
-        stage.isPaused=true
+        panel?.ignoresMouseEvents=true
+        panel?.orderOut(nil)
+        stage?.isPaused=true
         for p in players where p.active {
             returning.append(p)
             p.leave()
@@ -1022,8 +1043,13 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func resume() {
+        if let (cast,plan)=parked {
+            parked=nil
+            installCrew(cast,plan)
+        }
         play.resetTime()
         if !solo {
+            installTable()
             stage.isPaused=false
             panel.setFrameOrigin(center)
             panel.orderFrontRegardless()
@@ -1203,6 +1229,7 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
             Workwear.restore(players.map(\.stage),at:play)
             play.resetTime()
             performJob(job)
+            installTable()
             stage.isPaused=false
             panel.setFrameOrigin(center)
             friends.makeRoom()
@@ -1244,9 +1271,12 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc private func rate() { play.slow.toggle() }
     @objc private func enable() { play.interactive.toggle(); track() }
+    private var sparksEnabled:Bool {
+        players.first?.stage.sparks.enabled ?? Sparks.enabled(prefs.object(forKey:Sparks.preference) as? Bool,
+            reduceMotion:NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    }
     @objc private func toggleSparks() {
-        guard let first=players.first else { return }
-        let enabled = !first.stage.sparks.enabled
+        let enabled = !sparksEnabled
         prefs.set(enabled,forKey:Sparks.preference)
         for player in players {
             player.stage.clearSparks()
@@ -1271,7 +1301,7 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func menuNeedsUpdate(_ menu:NSMenu) {
-        guard play != nil,!players.isEmpty else { return }
+        guard play != nil,friends != nil else { return }
         friends.refresh()
         let job=waiting ?? play.clock.job
         cards.state=job == .cards ? .on : .off
@@ -1310,7 +1340,7 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
         media.state=inputs.mediaEnabled ? .on : .off
         heat.state=inputs.heatEnabled ? .on : .off
         surprises.state=show.surprises ? .on : .off
-        sparks.state=players[0].stage.sparks.enabled ? .on : .off
+        sparks.state=sparksEnabled ? .on : .off
         replay.title=queued.map { "已点播 · "+$0.title } ?? "点播小剧场"
         replay.isEnabled = !resting && waiting==nil && grab==nil &&
             (!solo || sleepers.contains { !$0.stage.playbackPaused || allAsleep })
@@ -1346,6 +1376,7 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
         interaction.state=play.interactive ? .on : .off
         half.state=play.slow ? .on : .off
         stageSettings.isHidden=solo
+        stageSettings.isEnabled=parked==nil
         var present=0
         let unlocked=canSelectCrew
         for row in attendees {
@@ -1452,13 +1483,13 @@ private final class Company:NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationDidChangeScreenParameters(_ notification:Notification) {
-        guard panel != nil,!rest.friendsStopped else { return }
+        guard status != nil,!rest.friendsStopped else { return }
         guard !rest.stopped else { friends.screenChanged();return }
         courier.stop()
         stopVisits()
         schedule()
         finishDrag()
-        panel.setFrameOrigin(center)
+        panel?.setFrameOrigin(center)
         for p in players { p.screenChanged() }
         friends.screenChanged()
     }
