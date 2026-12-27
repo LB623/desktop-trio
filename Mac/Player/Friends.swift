@@ -28,6 +28,7 @@ struct FriendBook {
     var menuImage:CGImage {
         let id=clips[.idle]![0][0]
         if let image=(frames as? Frames)?.menuImage(id) { return image }
+        if let custom=frames as? PersonalTiles { return custom.menuImage(id) }
         return frames.tile(id).texture.cgImage()
     }
 
@@ -156,6 +157,7 @@ final class FriendStage:SKScene {
     private let body=SKSpriteNode()
     private let shadow=SKSpriteNode()
     private var current:Frames.Tile?
+    private(set) var canvas:FriendCanvas?
     private var displayed = -1
     private var left:Bool
     private(set) var motion=FriendMove.idle
@@ -195,6 +197,7 @@ final class FriendStage:SKScene {
         guard readyForGift else { return }
         self.left=left
         cast.xScale=left ? -1:1
+        if canvas != nil { draw() }
     }
     var dragging:Bool { held }
     var count:Int { track.count }
@@ -222,13 +225,31 @@ final class FriendStage:SKScene {
         cast.position.x=80
         cast.xScale=left ? -1:1
         addChild(cast)
-        shadow.texture=Self.shade
         cast.addChild(shadow)
         body.anchorPoint=CGPoint(x:0,y:1)
         body.zPosition=1
         cast.addChild(body)
     }
     required init?(coder:NSCoder) { fatalError() }
+
+    // Switch projection without replaying a gesture or advancing its clock.
+    // At other scales SpriteKit samples at different texel centers.
+    @discardableResult func chooseCanvas(_ shadows:FriendShadows?,scale:CGFloat)->Bool {
+        if let shadows,scale==2 {
+            if canvas?.shadows === shadows { return true }
+            canvas=FriendCanvas(shadows)
+            body.texture=nil
+            shadow.texture=nil
+            current=nil
+            displayed = -1
+            book.frames.discardTextures()
+        } else {
+            guard canvas != nil else { return false }
+            canvas=nil
+        }
+        if active { autoreleasepool { draw() } }
+        return canvas != nil
+    }
 
     func enter(phase:Int=0) {
         guard !active else { return }
@@ -253,6 +274,7 @@ final class FriendStage:SKScene {
         motion = .idle
         sample=0
         current=nil
+        canvas?.clear()
         displayed = -1
         body.texture=nil
         book.frames.discardTextures()
@@ -269,6 +291,16 @@ final class FriendStage:SKScene {
 
     private func draw() {
         let p=pose
+        defer {
+            if sample+1<count,let bank=book.frames as? Frames,track[sample+1][0] != p[0] {
+                bank.prepare([track[sample+1][0]])
+            }
+        }
+        if let canvas {
+            if canvas.draw(book.frames,p,left) { return }
+            self.canvas=nil
+        }
+        if shadow.texture==nil { shadow.texture=Self.shade }
         if displayed != p[0] {
             let picture=book.frames.tile(p[0])
             body.texture=picture.texture
@@ -276,7 +308,6 @@ final class FriendStage:SKScene {
             current=picture
             displayed=p[0]
         }
-        if sample+1<count,let bank=book.frames as? Frames { bank.prepare([track[sample+1][0]]) }
         body.position=CGPoint(x:p[1]-80,y:204-p[2])
         shadow.isHidden=p[5]==0
         shadow.alpha=CGFloat(p[5])/255
@@ -288,7 +319,7 @@ final class FriendStage:SKScene {
     // rectangle or the contact shadow. Desktop points start at top left.
     func hit(_ p:CGPoint)->Bool {
         guard active,pointerEnabled,!playbackPaused,p.x>=0,p.y>=0,p.x<80,p.y<102,
-              let mask=current?.mask else { return false }
+              let mask=canvas?.mask ?? current?.mask else { return false }
         let x=Int(p.x*2),y=Int(p.y*2)
         return mask.contains((left ? 159-x:x)-pose[1],y-pose[2])
     }

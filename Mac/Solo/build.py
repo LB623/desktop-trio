@@ -38,6 +38,8 @@ target = payload/'Friends'/role
 target.mkdir(parents=True)
 for asset in assets:
     shutil.copyfile(bank/asset, target/asset)
+if (friends/'shadow.bits').is_file():
+    shutil.copyfile(friends/'shadow.bits', target.parent/'shadow.bits')
 (target.parent/'list.json').write_text(json.dumps([role]))
 shutil.copyfile(args.resources/'AppIcon.icns', payload/'AppIcon.icns')
 for asset in ('LICENSE', 'ARTWORK.md'):
@@ -54,7 +56,7 @@ info.update(CFBundleIdentifier=info['CFBundleIdentifier']+'.solo.'+role,
 (contents/'Info.plist').write_bytes(plistlib.dumps(info))
 binary = contents/'MacOS/Solo'
 binary.parent.mkdir()
-sources = [player/(unit+'.swift') for unit in ('Frames', 'Placement', 'Friends', 'Personal', 'Keepsakes', 'FriendWindows')]
+sources = [player/(unit+'.swift') for unit in ('Frames', 'Placement', 'Friends', 'Personal', 'FriendPlane', 'FriendCanvas', 'Keepsakes', 'FriendWindows')]
 subprocess.run(['xcrun', 'swiftc', '-D', 'TRIO_APPLICATION', '-parse-as-library', '-swift-version', '5', '-O',
                 '-target', 'arm64-apple-macos13.0', *sources, mac/'Solo/main.swift', '-o', binary], check=True)
 subprocess.run(['codesign', '--force', '--sign', '-', app], check=True)

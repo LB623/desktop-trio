@@ -1,6 +1,34 @@
 import Foundation
 import SpriteKit
 
+// The gift prop remains a SpriteKit surface. At 2×, read a visitor
+// through the same immutable layer contents used by the panel.
+@MainActor final class WindowFrames {
+    let shadows:FriendShadows?
+    private var planes=[ObjectIdentifier:FriendPlane]()
+
+    init(_ root:URL) {
+        shadows=FriendShadows(resources:root)
+    }
+
+    func prepare(_ stage:FriendStage) {
+        guard let shadows else { return }
+        require(stage.chooseCanvas(shadows,scale:2),"2× canvas")
+        planes[ObjectIdentifier(stage)]=FriendPlane()
+    }
+
+    func pixels(_ surface:Surface)->Data {
+        if let stage=surface.renderer.scene as? FriendStage,let plane=planes[ObjectIdentifier(stage)] {
+            require(plane.present(stage.canvas),"window submission")
+            let image=plane.layer.contents as! CGImage
+            return image.dataProvider!.data! as Data
+        }
+        var result=Data(count:surface.texture.width*surface.texture.height*4)
+        result.withUnsafeMutableBytes { surface.read($0.baseAddress!) }
+        return result
+    }
+}
+
 // Use a foreground texel in the rendered pose, including when a friend is
 // asleep, squashing its belly or halfway through a jump.
 func touchFriend(_ scene:FriendStage)->CGPoint {

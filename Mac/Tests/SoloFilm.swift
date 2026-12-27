@@ -22,8 +22,11 @@ import SpriteKit
         let books=try FriendBook.load(root)
         require(books.count==1,"one companion")
         let book=books[0],scene=FriendStage(book,left:false)
-        let device=MTLCreateSystemDefaultDevice()!,queue=device.makeCommandQueue()!
-        let surface=Surface(scene,device)
+        let cpu=scene.chooseCanvas(FriendShadows(resources:root),scale:2)
+        let device=cpu ? nil:MTLCreateSystemDefaultDevice()!
+        let queue=device?.makeCommandQueue()
+        let surface=device.map { Surface(scene,$0) }
+        let plane=cpu ? FriendPlane():nil
         let film=CommandLine.arguments.contains("--film") ? FileHandle(fileDescriptor:3):nil
         var raw=Data(count:160*204*4),times=[Double](),hash=SHA256()
         scene.enter()
@@ -39,7 +42,9 @@ import SpriteKit
         for n in 0...3600 {
             autoreleasepool {
                 let start=DispatchTime.now().uptimeNanoseconds
-                surface.renderer.update(atTime:100+Double(n)/60)
+                let time=100+Double(n)/60
+                if let surface { surface.renderer.update(atTime:time) }
+                else { scene.update(time) }
                 switch n {
                 case 12: press();scene.release()
                 case 100,370: press();scene.release(double:true)
@@ -59,12 +64,19 @@ import SpriteKit
                     scene.enter()
                 default:break
                 }
-                let command=queue.makeCommandBuffer()!
-                surface.draw(command)
-                command.commit()
-                command.waitUntilCompleted()
-                require(command.status == .completed,"render")
-                raw.withUnsafeMutableBytes { surface.read($0.baseAddress!) }
+                if let plane {
+                    require(plane.present(scene.canvas),"2× layer")
+                    CATransaction.flush()
+                    let image=plane.layer.contents as! CGImage
+                    raw=image.dataProvider!.data! as Data
+                } else if let surface,let queue {
+                    let command=queue.makeCommandBuffer()!
+                    surface.draw(command)
+                    command.commit()
+                    command.waitUntilCompleted()
+                    require(command.status == .completed,"render")
+                    raw.withUnsafeMutableBytes { surface.read($0.baseAddress!) }
+                }
                 let duration=Double(DispatchTime.now().uptimeNanoseconds-start)*1e-6
                 if n>0 { times.append(duration) }
                 require(raw.contains(where:{$0 != 0}),"blank")

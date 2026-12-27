@@ -21,8 +21,10 @@ import Metal
         }
         let device=MTLCreateSystemDefaultDevice()!,queue=device.makeCommandQueue()!
         let projector=PocketScene(try Cast(resources:root))
+        let frames=WindowFrames(root)
         let actors=([first.book,second.book]+visitors).enumerated().map { i,book ->FriendStage in
             let s=FriendStage(book,left:i==3)
+            frames.prepare(s)
             s.ambient=false
             return s
         }
@@ -98,8 +100,7 @@ import Metal
                 var composite=Data(count:w*h*4),ink=0
                 for i in visible {
                     let s=screens[i]
-                    var pixels=Data(count:s.texture.width*s.texture.height*4)
-                    pixels.withUnsafeMutableBytes { s.read($0.baseAddress!) }
+                    let pixels=frames.pixels(s)
                     let x=[280,280,150,410][i]
                     var dx=0,dy=0
                     let t=i==1 ? Double(n-686)/49:Double(n-318)/72
@@ -125,7 +126,7 @@ import Metal
         require(moves.isSuperset(of:[.idle,.tap,.trick,.lift,.carry,.land,.doze,.sleep,.wake]),"missing action")
         try log.write(to:out.appendingPathComponent("personal.csv"),atomically:true,encoding:.utf8)
         try packets.write(to:out.appendingPathComponent("packets.txt"))
-        FileHandle.standardError.write(Data("PASS 1200 Metal frames, trial and restore, sleep, 2 pickups, independent clocks\n".utf8))
+        FileHandle.standardError.write(Data("PASS 1200 frames, trial and restore, sleep, 2 pickups, independent clocks\n".utf8))
     }
 
     private static func rejectCorrupt(_ project:Personal,root:URL,out:URL) throws {

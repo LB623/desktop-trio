@@ -50,4 +50,8 @@ else
     "$py" Art/compact.py
 fi
 "$py" Art/icon.py Resources/AppIcon.icns
+# Store only the tie decisions at the edges of the 2× contact shadows.
+mkdir -p .build
+xcrun swiftc -O -parse-as-library Tests/ShadowCalibration.swift -o .build/shadow-calibration
+.build/shadow-calibration Resources/Friends/shadow.bits
 echo "Mac/Resources 已就绪"

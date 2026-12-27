@@ -8,7 +8,7 @@ codesign --verify --deep --strict "$app"
 if test -s "$app/Contents/Frameworks/libTrioInk.dylib"; then
     export TRIO_INK_LIBRARY="$app/Contents/Frameworks/libTrioInk.dylib"
 fi
-sources=(Player/{Frames,Friends,Personal,Keepsakes,Placement}.swift Tests/{Surface,SoloFilm}.swift)
+sources=(Player/{Frames,Friends,Personal,FriendPlane,FriendCanvas,Keepsakes,Placement}.swift Tests/{Surface,SoloFilm}.swift)
 shasum -a 256 "$app/Contents/MacOS/Solo" "${sources[@]}" >"$out/inputs.sha256"
 swiftc -O -parse-as-library -swift-version 5 "${sources[@]}" -o "$out/run"
 "$out/run" "$app/Contents/Resources" >"$out/timing.csv"

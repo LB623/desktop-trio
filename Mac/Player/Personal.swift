@@ -4,9 +4,15 @@ import zlib
 
 protocol FriendTiles:AnyObject {
     func tile(_ index:Int)->Frames.Tile
+    func bitmap(_ index:Int)->FriendBitmap?
     func discardTextures()
 }
-extension Frames:FriendTiles {}
+extension Frames:FriendTiles {
+    func bitmap(_ index:Int)->FriendBitmap? {
+        guard let (raw,w,h)=rawTile(index) else { return nil }
+        return FriendBitmap(raw,width:w,height:h,premultiplied:false)
+    }
+}
 
 // Never put personal artwork in the bundled banks or derive a file path
 // from its display name. Only an explicit adoption writes this local slot.
@@ -237,16 +243,22 @@ final class PersonalTiles:FriendTiles {
         }
         return result
     }
+    func bitmap(_ index:Int)->FriendBitmap? {
+        FriendBitmap(index<count ? pixels(index):lift(index),width:160,height:204,premultiplied:true)
+    }
+    func menuImage(_ index:Int)->CGImage { tileImage(pixels(index)) }
+    private func tileImage(_ data:Data)->CGImage {
+        let provider=CGDataProvider(data:data as CFData)!
+        return CGImage(width:160,height:204,bitsPerComponent:8,bitsPerPixel:32,bytesPerRow:640,
+                       space:CGColorSpaceCreateDeviceRGB(),
+                       bitmapInfo:CGBitmapInfo(rawValue:CGImageAlphaInfo.premultipliedLast.rawValue),
+                       provider:provider,decode:nil,shouldInterpolate:false,intent:.defaultIntent)!
+    }
     func tile(_ index:Int)->Frames.Tile {
         let key=NSNumber(value:index)
         if let present=cache.object(forKey:key) { return present }
         let data=index<count ? pixels(index):lift(index)
-        let provider=CGDataProvider(data:data as CFData)!
-        let cg=CGImage(width:160,height:204,bitsPerComponent:8,bitsPerPixel:32,bytesPerRow:640,
-                       space:CGColorSpaceCreateDeviceRGB(),
-                       bitmapInfo:CGBitmapInfo(rawValue:CGImageAlphaInfo.premultipliedLast.rawValue),
-                       provider:provider,decode:nil,shouldInterpolate:false,intent:.defaultIntent)!
-        let texture=SKTexture(cgImage:cg)
+        let texture=SKTexture(cgImage:tileImage(data))
         texture.filteringMode = .nearest
         let item=Frames.Tile(texture,Frames.Mask(data,160,204))
         cache.setObject(item,forKey:key)

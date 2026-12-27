@@ -315,7 +315,7 @@ def inventory(original,release):
                 assert (folder/'poses.bin').stat().st_size==0
                 assert dict(sheet,lane=0)==json.loads((bank/'pages.json').read_bytes())
                 assert (folder/'index.json').read_bytes()==(bank/'index.json').read_bytes()
-    allowed={Path(name) for name in ('LICENSE','ARTWORK.md','AppIcon.icns','Studio.html','LICENSE_SKIA')}
+    allowed={Path(name) for name in ('LICENSE','ARTWORK.md','AppIcon.icns','Studio.html','LICENSE_SKIA','Friends/shadow.bits')}
     missing=expected-actual
     extra=actual-expected-allowed
     if missing or extra:

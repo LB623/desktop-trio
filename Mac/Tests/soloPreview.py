@@ -50,7 +50,7 @@ with subprocess.Popen(['ffmpeg', '-v', 'error', '-xerror', '-i', out/'raw.mkv',
         pen.text((1222, 636), f'{n//60:02} / 19 s', font=font, fill='#c8cfe5', anchor='rm')
         pen.rectangle((0, 715, (n+1)*1280//1140, 719), '#ffcc7e')
         # The panel follows a short, eased arc. All motion inside the
-        # panel (including recovery from the second press) is SpriteKit.
+        # panel (including recovery from the second press) is from the scene.
         lift = 0
         for a, b, height in [(455, 600, 76), (617, 632, 26)]:
             if a <= n <= b:

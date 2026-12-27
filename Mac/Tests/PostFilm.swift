@@ -20,8 +20,10 @@ import Metal
         var log="frame,take,n,ms,sender,receiver,age,x,y,prop,first,second,receipts,gift,left,count,roster\n"
         for (take,cast) in takes.enumerated() {
             let day=take==0 ? 20261227:20261228
+            let frames=WindowFrames(root)
             let seats=cast.enumerated().map { i,book -> GiftSeat in
                 let pet=FriendStage(book,left:i>=cast.count/2)
+                frames.prepare(pet)
                 pet.enter(phase:i*79)
                 pet.ambient=false
                 let x=cast.count==2 ? 208+i*144:100+i*120
@@ -111,8 +113,7 @@ import Metal
                     require(cmd.status == .completed,"GPU")
                     var composite=Data(count:w*h*4)
                     for (i,s) in surfaces.enumerated() {
-                        var pixels=Data(count:s.texture.width*s.texture.height*4)
-                        pixels.withUnsafeMutableBytes { s.read($0.baseAddress!) }
+                        let pixels=frames.pixels(s)
                         let ink=pixels.withUnsafeBytes { src in
                             composite.withUnsafeMutableBytes { dst in
                                 s.place(src.baseAddress!,dst.baseAddress!,x:Int(origins[i].x*2),y:Int(origins[i].y*2))
@@ -134,6 +135,6 @@ import Metal
         }
         try wire.write(to:out.appendingPathComponent("packets.txt"))
         try log.write(to:out.appendingPathComponent("post.csv"),atomically:true,encoding:.utf8)
-        FileHandle.standardError.write(Data("PASS 1500 GPU frames, two receipts, one interruption and an independent trio\n".utf8))
+        FileHandle.standardError.write(Data("PASS 1500 frames, two receipts, one interruption and an independent trio\n".utf8))
     }
 }

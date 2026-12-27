@@ -21,6 +21,10 @@ private final class FriendPanel:NSPanel {
         prefs.set(scene.slow,forKey:"Friends.slow."+id)
         if let saved=placement.saved { prefs.set(saved,forKey:anchor) }
     }
+    private let shadows:FriendShadows?
+    private var surface:NSView?
+    private var plane:FriendPlane?
+    private var stopTicks:(()->Void)?
     private var panel:FriendPanel?
     private var timer:Timer?
     private var placement:Placement
@@ -30,7 +34,8 @@ private final class FriendPanel:NSPanel {
     private var area:CGRect? { NSScreen.screens.first.map { Placement.playArea($0.visibleFrame) } }
     var occupied:CGRect? { scene.active ? panel?.frame:nil }
 
-    init(_ book:FriendBook,phase:Int) {
+    init(_ book:FriendBook,phase:Int,shadows:FriendShadows?) {
+        self.shadows=shadows
         self.phase=phase
         let prefs=UserDefaults.standard
         placement=Placement(saved:prefs.array(forKey:"Friends.anchor."+book.id) as? [Double])
@@ -62,21 +67,91 @@ private final class FriendPanel:NSPanel {
         p.collectionBehavior=[.canJoinAllSpaces,.stationary,.ignoresCycle,.fullScreenNone]
         p.isMovable=false
         p.becomesKeyOnlyIfNeeded=true
-        let stage=SKView(frame:bounds)
-        stage.allowsTransparency=true
-        stage.disableDepthStencilBuffer=true
-        stage.preferredFramesPerSecond=60
         let container=NSView(frame:bounds)
-        container.addSubview(stage)
         container.addSubview(self)
         p.contentView=container
         panel=p
         p.setFrameOrigin(placement.visitorOrigin(in:area,left:scene.facingLeft,avoiding:taken))
+        scene.chooseCanvas(shadows,scale:p.backingScaleFactor)
         scene.enter(phase:phase)
-        stage.presentScene(scene)
-        stage.isPaused=scene.playbackPaused
+        installSurface()
         p.orderFrontRegardless()
         track()
+    }
+    // Only the projection changes on a move between screens. Keep the
+    // panel, gesture owner, pending action and the current pose intact.
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        guard scene.active,let panel,let surface else { return }
+        let useImage=scene.chooseCanvas(shadows,scale:panel.backingScaleFactor)
+        if useImage != (plane != nil) { installSurface() }
+        else if !(surface is SKView) { refresh() }
+    }
+    private func detachSurface() {
+        stopTicks?()
+        stopTicks=nil
+        if let sk=surface as? SKView {
+            sk.isPaused=true
+            sk.presentScene(nil)
+        }
+        surface?.removeFromSuperview()
+        surface=nil
+        plane=nil
+    }
+    private func installSurface() {
+        guard let parent=superview,scene.active else { return }
+        detachSurface()
+        if scene.canvas != nil {
+            let output=FriendPlane()
+            if output.present(scene.canvas) {
+                let view=NSView(frame:bounds)
+                view.layer=output.layer
+                view.wantsLayer=true
+                parent.addSubview(view,positioned:.below,relativeTo:self)
+                plane=output
+                surface=view
+                refresh()
+                return
+            }
+            scene.chooseCanvas(nil,scale:1)
+        }
+        let stage=SKView(frame:bounds)
+        stage.allowsTransparency=true
+        stage.disableDepthStencilBuffer=true
+        stage.preferredFramesPerSecond=60
+        parent.addSubview(stage,positioned:.below,relativeTo:self)
+        surface=stage
+        stage.presentScene(scene)
+        stage.isPaused=scene.playbackPaused
+    }
+    @objc private func advance(_ sender:Any) {
+        guard scene.active,plane != nil,!scene.playbackPaused else { return }
+        scene.update(CACurrentMediaTime())
+        refresh()
+    }
+    func refresh() {
+        guard let plane,scene.active else { return }
+        guard plane.present(scene.canvas) else {
+            scene.chooseCanvas(nil,scale:1)
+            installSurface()
+            return
+        }
+        if scene.playbackPaused {
+            stopTicks?()
+            stopTicks=nil
+        } else if stopTicks==nil {
+            if #available(macOS 14.0,*) {
+                let link=displayLink(target:self,selector:#selector(advance(_:)))
+                link.preferredFrameRateRange=CAFrameRateRange(minimum:60,maximum:60,preferred:60)
+                link.add(to:.main,forMode:.common)
+                stopTicks={ link.invalidate() }
+            } else {
+                let tick=Timer(timeInterval:1.0/60,target:self,selector:#selector(advance(_:)),
+                               userInfo:nil,repeats:true)
+                RunLoop.main.add(tick,forMode:.common)
+                stopTicks={ tick.invalidate() }
+            }
+        }
     }
     func leave() {
         guard scene.active else { return }
@@ -84,8 +159,7 @@ private final class FriendPanel:NSPanel {
         timer=nil
         if placement.pressed { placement=Placement(saved:placement.saved) }
         scene.leave()
-        scene.view?.isPaused=true
-        scene.view?.presentScene(nil)
+        detachSurface()
         panel?.ignoresMouseEvents=true
         panel?.orderOut(nil)
         removeFromSuperview()
@@ -118,6 +192,7 @@ private final class FriendPanel:NSPanel {
     private func local(_ point:CGPoint)->CGPoint { CGPoint(x:point.x,y:102-point.y) }
     @objc func track() {
         guard scene.active,let panel else { return }
+        defer { refresh() }
         if !scene.pointerEnabled || scene.playbackPaused {
             panel.ignoresMouseEvents=true
             timer?.invalidate()
@@ -156,6 +231,7 @@ private final class FriendPanel:NSPanel {
               let dest=placement.move(to:panel.convertPoint(toScreen:event.locationInWindow),
                                      in:area,wide:false,left:scene.facingLeft) else { return }
         scene.drag()
+        refresh()
         panel.setFrameOrigin(dest)
     }
     override func mouseDragged(with event:NSEvent) { move(event) }
@@ -183,6 +259,7 @@ private final class FriendPanel:NSPanel {
     let item=NSMenuItem(title:"窗边朋友",action:nil,keyEquivalent:"")
     private let menu=NSMenu()
     private let root:URL
+    private let shadows:FriendShadows?
     private var visitors=[FriendView]()
     private var personal:Personal?
     private var trial:(previous:Personal?,roster:FriendRoster)?
@@ -216,6 +293,7 @@ private final class FriendPanel:NSPanel {
 
     init(_ root:URL,solo:FriendBook?=nil) {
         self.root=root
+        shadows=FriendShadows(resources:root)
         individual=solo != nil
         let defaults=UserDefaults.standard
         var ids=(try? FriendBook.names(root)) ?? []
@@ -233,7 +311,7 @@ private final class FriendPanel:NSPanel {
         item.isHidden=roster.ids.isEmpty
         if let solo {
             roster.focus(solo.id)
-            visitors=[FriendView(solo,phase:0)]
+            visitors=[FriendView(solo,phase:0,shadows:shadows)]
         } else if !roster.selected.isEmpty { prepare() }
     }
     // Most launches restore only the workers. Leave both pose banks unmapped
@@ -246,7 +324,7 @@ private final class FriendPanel:NSPanel {
             roster.dismiss()
             return
         }
-        visitors=books.enumerated().map { FriendView($0.element,phase:79*$0.offset) }
+        visitors=books.enumerated().map { FriendView($0.element,phase:79*$0.offset,shadows:shadows) }
     }
     private func apply() {
         for pet in visitors where suspended || !roster.selected.contains(pet.scene.book.id) { pet.leave() }
@@ -285,6 +363,7 @@ private final class FriendPanel:NSPanel {
         giftScene=nil
     }
     @objc private func exchange() {
+        defer { for pet in visitors { pet.refresh() } }
         let now=ProcessInfo.processInfo.systemUptime
         if !gifts.playing {
             if (giftTimer?.timeInterval ?? 1)<1 { refreshGifts();return }
@@ -379,7 +458,7 @@ private final class FriendPanel:NSPanel {
         visitors.removeAll { $0.scene.book.portrait != nil }
         personal=value
         if let value {
-            let pet=FriendView(value.book,phase:0)
+            let pet=FriendView(value.book,phase:0,shadows:shadows)
             pet.trying=trial != nil
             visitors.append(pet)
         }
@@ -536,7 +615,7 @@ private final class FriendPanel:NSPanel {
             case .join: roster.toggle(id)
             case .only: roster.focus(id)
             case .nap: pet.finish(cancel:true);s.nap(!s.sleeping);pet.track()
-            case .trick: s.play(.trick)
+            case .trick: s.play(.trick);pet.refresh()
             case .pause: pet.finish(cancel:true);s.pause(!s.playbackPaused);pet.track()
             case .through:
                 pet.finish(cancel:true)

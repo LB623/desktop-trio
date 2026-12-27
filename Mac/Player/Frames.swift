@@ -677,6 +677,10 @@ final class Frames {
     func fits(_ id:Int,width:Int,height:Int)->Bool {
         index.indices.contains(id) && index[id].width<=width && index[id].height<=height
     }
+    func rawTile(_ id:Int)->(Data,Int,Int)? {
+        guard let bytes=preparedPixels(id) else { return nil }
+        return (bytes,index[id].width,index[id].height)
+    }
 
     private func image(_ pixels:Data,_ w:Int,_ h:Int)->CGImage? {
         guard let provider=CGDataProvider(data:pixels as CFData) else { return nil }
