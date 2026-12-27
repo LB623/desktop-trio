@@ -353,6 +353,7 @@ def frames(home,ink):
             # Reflect the home key drawing about stage x=40 pt (tile column 104).
             img=base.copy()
             img.paste(base.crop((0,0,208,204)).transpose(0),(0,0))
+            ink.compose_picture(img,[(base,(208-base.width,0),True)])
         else:
             img=ink.render(128,-12,lambda:_draw(ink,home,i,state))
         out.append((img,anchors))

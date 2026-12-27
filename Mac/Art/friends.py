@@ -32,7 +32,9 @@ def render(key):
         rgba = np.array(image.crop(rect))
         rgba[rgba[:, :, 3] == 0, :3] = 0
         rgba[:, :, :3] = (rgba[:, :, :3] & 248) + 4
-        tile = bank.add(Image.fromarray(rgba), hit=True)
+        cropped = Image.fromarray(rgba)
+        cropped.info.update(image.info)
+        tile = bank.add(cropped, hit=True)
         cx, radius, alpha = shadow
         assert 0 <= alpha <= 1 and 0 < radius <= min(cx, 160-cx)
         return [tile, x, y, round(cx), round(radius), round(255*alpha)]

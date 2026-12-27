@@ -97,14 +97,18 @@ def pack(skin):
         for i in range(carry.LENGTH[name]):
             tile = Image.new('RGBA',(256,204))
             solid = Image.new('RGBA',tile.size)
+            layers = []
             for key,(sprite,left,top,z) in sorted(carry.layers(who,name,i).items(),key=lambda it:it[1][-1]):
+                original = sprite
                 if who=='laojiao':
                     sprite = sprite.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
                     left = mid-(left-mid)-sprite.width/2
                 pos = (round(2*(left-mid+52)),round(2*top))
+                layers.append((original,pos,who=='laojiao'))
                 tile.alpha_composite(sprite,pos)
                 if key.startswith(who):
                     solid.alpha_composite(sprite,pos)
+            ink.compose_picture(tile,layers,clear=True)
             mask = np.packbits(np.asarray(solid.getchannel('A'))>=16,bitorder='little').tobytes()
             add(name,tile,wrists_and_feet(carry._gesture(i,name=='watch')[1]),mask=mask)
     bank.close()

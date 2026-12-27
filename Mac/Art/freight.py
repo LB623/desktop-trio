@@ -32,7 +32,7 @@ def _add(out, key, x, z, draw, y=0, side=1, top=0, width=128, visible=1):
         if visible < 1:
             p.ctx.restore()
         p.end()
-    image = p.render(width,0,render)
+    image = p.render(width,0,render,max_height=396)
     bounds = image.getbbox()
     if not bounds:
         return
@@ -44,6 +44,7 @@ def _add(out, key, x, z, draw, y=0, side=1, top=0, width=128, visible=1):
         joined = Image.new('RGBA',(image.width,396))
         joined.paste(image)
         joined.paste(base.crop((0,6,image.width,204)),(0,198))
+        p.extend_picture(image,joined)
         image = joined
         bounds = image.getbbox()
     l,t,r,b = bounds

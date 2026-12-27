@@ -1,7 +1,7 @@
 """Ink, highlights and occlusion for the orthographic Blender performance.
 All paths are authored here at final desktop size. No photos or flattened character art.
 """
-import json,math,sys
+import json,math,os,sys
 from math import sin,cos,pi,atan2,hypot,degrees
 from pathlib import Path
 import numpy as np
@@ -243,12 +243,13 @@ def arm(b,s,k):
         end()
     end()
 
-def draw_worker(b,s):
-    (x,y),_=b['spine']
-    oval('36201831',x+1,97,30,3.6)
-    for k in ['far','near']:
-        foot=b[k+'Boot'][0]
-        oval('58201831',foot[0]+1,98-(k=='far'),13-s[k+'Lift']*.58,1.57)
+def draw_worker(b,s,*,shadow=True):
+    if shadow:
+        (x,y),_=b['spine']
+        oval('36201831',x+1,97,30,3.6)
+        for k in ['far','near']:
+            foot=b[k+'Boot'][0]
+            oval('58201831',foot[0]+1,98-(k=='far'),13-s[k+'Lift']*.58,1.57)
     arm(b,s,'far')
     leg(b,s,'far')
     leg(b,s,'near')
@@ -312,15 +313,36 @@ def crate(shadow=True):
     box('93808a',291,78.8,9,1.63)
     box('4b3846',299,77,3.11,7,1,1.3)
 
-def render(dims,left,subject):
+class _Capture:
+    # Rasterize through the original canvas so that command recording never
+    # changes the RGBA reference, its hit map, or deduplication of frame IDs.
+    def __init__(self,canvas,record):
+        self.canvas,self.record=canvas,record
+
+    def __getattr__(self,name):
+        draw,record=getattr(self.canvas,name),getattr(self.record,name)
+        def both(*args,**kwargs):
+            record(*args,**kwargs)
+            return draw(*args,**kwargs)
+        setattr(self,name,both)
+        return both
+
+
+def render(dims,left,subject,*,max_height=204):
     global ctx
     scale=4
     surf=sk.Surface(dims*scale,102*scale)
     ctx=surf.getCanvas()
     ctx.clear(sk.ColorTRANSPARENT)
+    recorder=None
+    if os.environ.get('TRIO_PICTURES')=='1':
+        recorder=sk.PictureRecorder()
+        ctx=_Capture(ctx,recorder.beginRecording(dims*scale,2*max_height))
     ctx.scale(scale,scale)
     ctx.translate(-left,0)
     subject()
+    if recorder:
+        ctx=surf.getCanvas()
     im=surf.makeImageSnapshot().toarray(colorType=sk.ColorType.kRGBA_8888_ColorType,alphaType=sk.AlphaType.kUnpremul_AlphaType)
     im=Image.fromarray(im)
     # Nearest-grid outlines with a subpixel coverage fringe for Retina motion.
@@ -336,7 +358,46 @@ def render(dims,left,subject):
     a[edge]=np.minimum(255,1.52*a[edge]-68)
     a[a<112]=(a[a<112]*.82).astype(np.uint8)
     arr[:,:,:3]=((arr[:,:,:3]//8)*8+4)
-    return Image.fromarray(arr)
+    image=Image.fromarray(arr)
+    if recorder:
+        # Some actions continue below the cell. Their renderer still builds
+        # the original pixels from two crops, but one tall recording suffices.
+        height=image.height
+        if max_height>height and (box:=image.getbbox()) and box[3]==height:
+            height=max_height
+        picture=recorder.finishRecordingAsPictureWithCull(sk.Rect.MakeWH(2*image.width,2*height))
+        # PIL crops carry info forward. Keep an unmodified source for exact
+        # crop verification, including the RGB values at zero opacity.
+        image.info['trio_picture']=(picture,image.copy())
+    return image
+
+
+def extend_picture(top,joined):
+    if 'trio_picture' in top.info:
+        picture,_=top.info['trio_picture']
+        assert picture.cullRect().height()==2*joined.height
+        joined.info['trio_picture']=(picture,joined.copy())
+
+
+def compose_picture(image,layers,clear=False):
+    # The PIL result remains the exact target. The packer corrects the
+    # small antialiasing differences at layer seams and reflected edges.
+    if not layers or any('trio_picture' not in part.info for part,_,_ in layers):
+        return
+    recorder=sk.PictureRecorder()
+    canvas=recorder.beginRecording(2*image.width,2*image.height)
+    for part,(x,y),flip in layers:
+        picture,_=part.info['trio_picture']
+        canvas.save()
+        canvas.translate(2*(x+part.width if flip else x),2*y)
+        if flip:
+            canvas.scale(-1,1)
+        picture.playback(canvas)
+        canvas.restore()
+    image.info['trio_picture']=(recorder.finishRecordingAsPicture(),image.copy())
+    image.info['trio_clear']=clear
+
+
 def frame(i,bake=None):
     s,b=bake[i] if bake else pose(i/FPS)
     b={k:(tuple(p[:2]),tuple(q[:2])) for k,(p,q) in b.items()}

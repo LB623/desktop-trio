@@ -398,6 +398,12 @@ def _brace_layers(who,i):
         person=person.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
         shade=shade.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
         left=306-left-person.width/2
+    if 'trio_picture' in img.info:
+        s,b=pose
+        bones={k:(tuple(u[:2]),tuple(v[:2])) for k,(u,v) in b.items()}
+        body=p.render(128,x/2,lambda:p.draw_worker(bones,s,shadow=False))
+        p.compose_picture(person,[(body,(0,0),right)],clear=True)
+        p.compose_picture(shade,[(floor,(0,0),right)],clear=True)
     return {who:(person,left,0,12 if right else 11),'prop_'+who+'Shadow':(shade,left,0,2)}
 
 
@@ -418,7 +424,7 @@ def layers(who,clip,i):
             p.move(80 if watch else 0,-top,0,-1 if watch else 1,1)
             fn(s,b)
             p.end()
-        img=p.render(128,-22,render)
+        img=p.render(128,-22,render,max_height=256)
         if (box:=img.getbbox()) and box[3]==img.height:
             # The fully stretched toe-off pose is taller than an R3 cell.
             # Render its lower margin on the identical integer pixel grid.
@@ -428,6 +434,7 @@ def layers(who,clip,i):
             extended=Image.new('RGBA',(img.width,img.height+52))
             extended.paste(img)
             extended.paste(bottom.crop((0,24,img.width,86)),(0,194))
+            p.extend_picture(img,extended)
             img=extended
         r=img.getbbox()
         if not r:

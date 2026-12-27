@@ -1,6 +1,6 @@
 """Build seekable, lossless sprite banks. Only poses on screen need RGBA storage."""
 from pathlib import Path
-import hashlib, json, sys, zlib
+import hashlib, json, os, sys, zlib
 import numpy as np
 
 res=Path(__file__).resolve().parent/'Generated'
@@ -15,6 +15,39 @@ class Bank:
         self.out=(folder/'poses.bin').open('wb')
         self.blocks=[]
         self.saved={}
+        self.pictures=[]
+        self.commands=(folder/'pictures.bin').open('wb') if os.environ.get('TRIO_PICTURES')=='1' else None
+
+    def picture(self,im,raw):
+        source=im.info.get('trio_picture')
+        if not source:
+            return None
+        picture,full=source
+        x=y=0
+        if im.size!=full.size:
+            before,after=full.getbbox(),im.getbbox()
+            if not before or not after:
+                return None
+            x,y=before[0]-after[0],before[1]-after[1]
+            if x<0 or y<0 or x+im.width>full.width or y+im.height>full.height:
+                return None
+        # A composite, a flipped drawing, or an edited layer needs the
+        # original pixel codec. Never guess its transform from the bounds.
+        expected=full.crop((x,y,x+im.width,y+im.height))
+        if self.folder.parent.name=='Friends':
+            # Match the explicit transparent-pixel reset in friends.sample.
+            data=np.array(expected)
+            data[data[:,:,3]==0,:3]=4
+            expected=data
+        if expected.tobytes()!=raw:
+            return None
+        data=bytes(picture.serialize())
+        offset=self.commands.tell()
+        self.commands.write(data)
+        entry=[offset,len(data),*full.size,x,y]
+        if im.info.get('trio_clear'):
+            entry.append(1)
+        return entry
 
     def add(self,im,hit=False):
         assert im.mode=='RGBA'
@@ -22,6 +55,8 @@ class Bank:
         key=(im.size,hashlib.sha256(raw).digest())
         if key in self.saved: return self.saved[key]
         n=self.saved[key]=len(self.blocks)
+        if self.commands:
+            self.pictures.append(self.picture(im,raw))
         offset=self.out.tell()
         # Apple's COMPRESSION_ZLIB uses the raw DEFLATE bitstream.
         zip=zlib.compressobj(level=2,wbits=-15)
@@ -36,6 +71,10 @@ class Bank:
     def close(self):
         self.out.close()
         dump(self.folder/'index.json',self.blocks)
+        if self.commands:
+            self.commands.close()
+            dump(self.folder/'pictures.json',self.pictures)
+            print(self.folder.name,sum(p is not None for p in self.pictures),'pictures',flush=True)
         print(self.folder.name,len(self.blocks),'unique sprites',flush=True)
 
 def show(skin):

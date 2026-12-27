@@ -395,7 +395,8 @@ def compact(source,target,release=False):
     if source.resolve()==target.resolve():
         raise ValueError('Choose a separate destination')
     shutil.copytree(source,target,dirs_exist_ok=True,
-                    ignore=shutil.ignore_patterns('poses.bin','index.json','.packed','.DS_Store'))
+                    ignore=shutil.ignore_patterns('poses.bin','index.json','pictures.bin','pictures.json',
+                                                  '.packed','.DS_Store'))
     quality = 10 if release else 6
     groups = {p.parent:[(p.parent,target/p.parent.relative_to(source))]
               for p in sorted(source.rglob('poses.bin'))}

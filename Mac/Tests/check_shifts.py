@@ -39,7 +39,7 @@ def faces(skin):
 def check(who,day,night):
     assert compatible(day,night),night
     for f in day.iterdir():
-        if f.name!='index.json' and (f.suffix=='.json' or f.name=='hit.bin'):
+        if f.name not in ('index.json','pictures.json') and (f.suffix=='.json' or f.name=='hit.bin'):
             assert f.read_bytes()==(night/f.name).read_bytes(),(night,f.name)
     a,b=Original(day),Original(night)
     pixels=0
