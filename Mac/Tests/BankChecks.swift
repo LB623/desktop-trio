@@ -166,6 +166,58 @@ import zlib
         print("PASS local and paired masks, length, damaged source, missing classic and forbidden chains")
     }
 
+    static func checkSegments(_ root:URL) throws {
+        let sample=root.appendingPathComponent("v8")
+        let fm=FileManager.default
+        let banks=try ["dali","night"].map { try Frames(sample.appendingPathComponent("Toys/"+$0)) }
+        let colors:[[UInt8]]=[[0,1,2,15],[3,4,5,16]]
+        // Begin with the very last 16-byte recipe, not the record it uses.
+        // Cross-lane copies use the source bytes but retain their own ID.
+        for id in [6,8,1,3,5,0,7,2,4,6] {
+            for (lane,bank) in banks.enumerated() {
+                let which=id==3 ? 1-lane:lane
+                let width=id>=7 ? 256:(id==5 ? 37:32),height=id>=7 ? 128:1
+                let pixels=Data(Array(repeating:colors[which],count:id==5 ? 32:width*height).joined())
+                bank.prepare([id,id])
+                let result=bank.pixels(id)
+                precondition(result?.count==width*height*4 && result?.suffix(pixels.count)==pixels)
+                precondition(bank.hit(id,width-1,height-1)==(which==1))
+                precondition(!bank.hit(id,-1,0) && !bank.hit(id,width,0))
+            }
+        }
+        let damaged=sample.appendingPathComponent("damaged")
+        let cases=try fm.contentsOfDirectory(atPath:damaged.path).filter { !$0.hasPrefix(".") }
+        precondition(cases.count==25)
+        let intact=Data(Array(repeating:colors[0],count:32).joined())
+        for name in cases {
+            let bank=try Frames(damaged.appendingPathComponent(name))
+            precondition(bank.pixels(2)==intact,"v8 following record \(name)")
+            precondition(bank.pixels(1)==nil && !bank.hit(1,0,0),"accepted v8 \(name)")
+            precondition(bank.pixels(0)==intact && bank.pixels(2)==intact,"v8 neighbours \(name)")
+        }
+        for mode in ["short","large","shared","palette","lane"] {
+            let dir=root.appendingPathComponent("v8-"+mode)
+            try fm.copyItem(at:sample.appendingPathComponent("Toys/dali"),to:dir)
+            let header=dir.appendingPathComponent("pages.json")
+            var sheet=try JSONSerialization.jsonObject(with:Data(contentsOf:header)) as! [String:Any]
+            var pages=sheet["pages"] as! [[Int]]
+            switch mode {
+            case "short":
+                let file=dir.appendingPathComponent("index.json")
+                let bad=[[0,pages[0][2]-15,32,1]]
+                try JSONEncoder().encode(bad).write(to:file)
+            case "large": pages[0][2]=2_097_153
+            case "shared": sheet["shared"]=1
+            case "palette": sheet["palette"]=[0]
+            default: sheet["lane"]=2
+            }
+            sheet["pages"]=pages
+            try JSONSerialization.data(withJSONObject:sheet).write(to:header)
+            precondition((try? Frames(dir))==nil,"v8 header \(mode)")
+        }
+        print("PASS v8 paired copies, 16-byte and 65535-byte bounds, \(cases.count) damaged records and 5 invalid headers")
+    }
+
     static func main() throws {
         if CommandLine.arguments[1]=="--masks" {
             let base=URL(fileURLWithPath:CommandLine.arguments[2]),release=URL(fileURLWithPath:CommandLine.arguments[3])
@@ -209,6 +261,7 @@ import zlib
                     }
                 }
                 print("PASS v7 paired offsets, masks and 10 invalid lane, ID, CRC and length records")
+                try checkSegments(root)
             }
             return
         }

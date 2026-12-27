@@ -83,6 +83,11 @@ final class FriendCanvas {
     private var pose=[Int]()
     private var facingLeft=false
     private var bitmap:FriendBitmap?
+    // An idle loop, a tap and a trick can all begin on the same tile.
+    // Keep just that raw bitmap for this canvas. Facing, placement and
+    // shadow are still evaluated for the live pose, including on a flip.
+    private let openingID:Int
+    private var opening:FriendBitmap?
     private var footprint=[UInt16]()
     private(set) var revision=0
     private(set) var image:CGImage?
@@ -110,13 +115,14 @@ final class FriendCanvas {
     func purge() { storage?.discardContentIfPossible() }
 #endif
 
-    init(_ shadows:FriendShadows,_ frames:FriendTiles) {
+    init(_ shadows:FriendShadows,_ frames:FriendTiles,openingID:Int) {
+        self.openingID=openingID
         self.shadows=shadows
         self.frames=frames
     }
 
     func contains(_ p:[Int])->Bool {
-        previous != nil && saved[Step(from:pose,to:p)] != nil
+        (opening != nil && p.first==openingID) || (previous != nil && saved[Step(from:pose,to:p)] != nil)
     }
 
     private func discardLoop() {
@@ -197,6 +203,7 @@ final class FriendCanvas {
         discardLoop()
         mask=nil
         pose=[]
+        opening=nil
         bitmap=nil
         image=nil
         footprint=[]
@@ -243,7 +250,11 @@ final class FriendCanvas {
             guard let mask=shadows.footprint(center:p[3],radius:p[4],left:left) else { return false }
             footprint=mask
         }
-        if bitmap==nil || pose.first != p[0] { bitmap=frames.bitmap(p[0]) }
+        if bitmap==nil || pose.first != p[0] {
+            let first=p[0]==openingID
+            bitmap=(first ? opening:nil) ?? frames.bitmap(p[0])
+            if first { opening=bitmap }
+        }
         guard let bitmap,p[1]>=0,p[2]>=0,p[1]+bitmap.width<=160,p[2]+bitmap.height<=204 else { return false }
         var out=Data(count:160*204*4)
         out.withUnsafeMutableBytes { dst in

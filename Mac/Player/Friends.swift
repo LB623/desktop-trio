@@ -263,7 +263,7 @@ final class FriendStage:SKScene {
     @discardableResult func chooseCanvas(_ shadows:FriendShadows?,scale:CGFloat)->Bool {
         if let shadows,scale==2 {
             if canvas?.shadows === shadows { return true }
-            canvas=FriendCanvas(shadows,book.frames)
+            canvas=FriendCanvas(shadows,book.frames,openingID:book.clips[.idle]![0][0])
             body.texture=nil
             shadow.texture=nil
             current=nil

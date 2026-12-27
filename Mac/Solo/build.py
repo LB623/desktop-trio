@@ -23,8 +23,8 @@ assets = ['tracks.json', 'index.json', 'poses.bin', 'pages.json']
 version = json.loads((bank/'pages.json').read_bytes())['version']
 if version == 4:
     assets.append('neighbors.bin')
-elif version not in (2,7):
-    parser.error('请先构建独立的 v2、v4 或 v7 角色库')
+elif version not in (2,7,8):
+    parser.error('请先构建独立的 v2、v4、v7 或 v8 角色库')
 name = json.loads((bank/'tracks.json').read_bytes())['name']
 if not name or any(c in name for c in '/:\0'):
     parser.error('角色名不能用作应用名')
@@ -44,7 +44,7 @@ if (friends/'shadow.bits').is_file():
 shutil.copyfile(args.resources/'AppIcon.icns', payload/'AppIcon.icns')
 for asset in ('LICENSE', 'ARTWORK.md'):
     shutil.copyfile(mac.parent/asset, payload/asset)
-if version == 7:
+if version in (7,8):
     ink = mac/'.build/Ink'
     (contents/'Frameworks').mkdir()
     shutil.copy2(ink/'libTrioInk.dylib', contents/'Frameworks')
@@ -57,7 +57,7 @@ info.update(CFBundleIdentifier=info['CFBundleIdentifier']+'.solo.'+role,
 binary = contents/'MacOS/Solo'
 binary.parent.mkdir()
 sources = [player/(unit+'.swift') for unit in ('Frames', 'Placement', 'Friends', 'Personal', 'FriendPlane', 'FriendCanvas', 'Keepsakes', 'FriendWindows')]
-subprocess.run(['xcrun', 'swiftc', '-D', 'TRIO_APPLICATION', '-parse-as-library', '-swift-version', '5', '-O',
+subprocess.run(['xcrun', 'swiftc', '-D', 'TRIO_APPLICATION', '-D', 'TRIO_SOLO', '-parse-as-library', '-swift-version', '5', '-O',
                 '-target', 'arm64-apple-macos13.0', *sources, mac/'Solo/main.swift', '-o', binary], check=True)
 subprocess.run(['codesign', '--force', '--sign', '-', app], check=True)
 subprocess.run(['codesign', '--verify', '--deep', '--strict', app], check=True)

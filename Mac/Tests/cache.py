@@ -1,5 +1,6 @@
 """Small paired banks for exercising replacement between two costume loads."""
 import json
+import os
 from pathlib import Path
 import struct
 import sys
@@ -124,3 +125,149 @@ for lane, name in enumerate(('dali', 'night')):
     (folder/'poses.bin').write_bytes(b'' if lane else compressed)
     (folder/'pages.json').write_text(json.dumps(header))
     (folder/'index.json').write_text(json.dumps(entries[lane]))
+
+
+# A v8 page is a mix of verbatim v7 records and short copy recipes. Use
+# literal pixels rather than the encoder, so errors cannot cancel out.
+def v7_record(i, pixels, lane=0, w=32, h=1):
+    payload = bytes(12) + pixels
+    seed = ((i | (lane << 31))*2654435761 ^ (w << 16) ^ h) & 0xffffffff
+    return struct.pack('<II', len(payload)+8, zlib.crc32(payload, seed)) + payload
+
+
+def span(data=b'', count=0, source=0):
+    return struct.pack('<HHI', len(data), count, source) + data
+
+
+def recipe(body, size=148):
+    return struct.pack('<II', 0x80000000 | (8+len(body)), size) + body
+
+
+def write_segments(folder, chunks, indices):
+    pages = []
+    packed = bytearray()
+    for chunk in chunks:
+        data = brotli.compress(bytes(chunk))
+        pages.append([len(packed), len(data), len(chunk)])
+        packed.extend(data)
+    for lane, index in enumerate(indices):
+        path = folder if len(indices) == 1 else folder/'Toys'/('dali','night')[lane]
+        path.mkdir(parents=True)
+        sheet = dict(version=8, pages=pages, palette=[])
+        if len(indices) == 2:
+            sheet['lane'] = lane
+        (path/'poses.bin').write_bytes(b'' if lane else packed)
+        (path/'pages.json').write_text(json.dumps(sheet))
+        (path/'index.json').write_text(json.dumps(index))
+
+
+root = work/'v8'
+chunks = [bytearray() for _ in range(3)]
+indices = [[], []]
+expected = [[], []]
+
+
+def append(lane, page, body, pixels, w=32, h=1):
+    indices[lane].append([page, len(chunks[page]), w, h])
+    chunks[page].extend(body)
+    expected[lane].append(pixels)
+
+
+for lane, pixel in enumerate((day, dark)):
+    append(lane, 0, v7_record(0, pixel*32, lane), pixel*32)
+for lane, pixel in enumerate((day, dark)):
+    start = indices[lane][0][1]
+    for i in range(1, 5):
+        pixels = ((dark, day)[lane] if i == 3 else pixel)*32
+        record = v7_record(i, pixels, lane)
+        if i == 1:
+            body = span(record[:8], 140, start+8)
+        elif i == 2:
+            # Minimum copy, unaligned interior and final literal.
+            body = span(record[:9], 16, start+9) + span(record[25:27], 117, start+27) + span(record[144:])
+        elif i == 3:
+            body = span(record[:8], 140, indices[1-lane][0][1]+8)
+        else:
+            body = span(record[:115], 33, start+115)  # exactly 17 bytes saved
+        append(lane, 0, recipe(body), pixels)
+
+    # The entire next record fits in a previous image. The last tile on
+    # page 1 has only 16 bytes available, so a v7 minimum would reject it.
+    nested = v7_record(6, pixel*32, lane)
+    start = len(chunks[1])
+    append(lane, 1, v7_record(5, nested, lane, 37), nested, 37)
+    append(lane, 1, recipe(span(b'', 148, start+20)), pixel*32)
+
+    pixels = pixel*(256*128)
+    start = len(chunks[2])
+    append(lane, 2, v7_record(7, pixels, lane, 256, 128), pixels, 256, 128)
+    record = v7_record(8, pixels, lane, 256, 128)
+    body = span(record[:65535], 65535, start+65535) + span(record[131070:])
+    append(lane, 2, recipe(body, len(record)), pixels, 256, 128)
+write_segments(root, chunks, indices)
+
+anchor, target, last = (v7_record(i, day*32) for i in range(3))
+
+
+def damaged(name, bad, prefix=anchor, offset=None, separate=False):
+    # A bad tile with intact outer framing must not poison its neighbours.
+    if separate:
+        parts = [anchor, bad, last]
+        rows = [[i, 0, 32, 1] for i in range(3)]
+    else:
+        parts = [prefix + bad + last]
+        rows = [[0, p, 32, 1] for p in (0, len(prefix) if offset is None else offset, len(prefix)+len(bad))]
+    write_segments(root/'damaged'/name, parts, [rows])
+
+
+valid = span(target[:8], 140, 8)
+damaged('self', recipe(span(target[:84], 64, len(anchor)+36)))
+damaged('future', recipe(span(target[:8], 140, len(anchor)+24+8)))
+damaged('outside', recipe(span(target[:8], 140, 0xffffffff)))
+damaged('previous-page', recipe(valid), separate=True)
+# These two records reconstruct correct bytes and CRC if the copy's
+# source is checked against the page alone instead of one literal tile.
+prior = recipe(span(last[:64], 84, 64))
+damaged('chain', recipe(span(target[:8], 56, len(anchor)+24) + span(b'', 84, 64)), anchor+prior)
+cross = v7_record(1, anchor[-12:]+last[:116])
+damaged('crossing', recipe(span(cross[:20], 128, len(anchor)-12)), anchor+last)
+damaged('interior', b'', anchor+v7_record(3, target, w=37), len(anchor)+20)
+damaged('short-copy', recipe(span(target[:8], 15, 8) + span(b'', 125, 23)))
+damaged('no-progress', recipe(span()+valid))
+damaged('literal-middle', recipe(span(target[:8])+span(b'', 140, 8)))
+damaged('literal-source', recipe(span(target[:8], 136, 8)+span(target[-4:], 0, 1)))
+damaged('tail', recipe(valid+b'\0'))
+damaged('literal-size', recipe(struct.pack('<HHI', 9, 140, 8)+target[:8]))
+damaged('short-output', recipe(valid, 149))
+damaged('overflow', recipe(valid, 147))
+damaged('limit', recipe(valid, 2097153))
+damaged('no-savings', recipe(span(target[:116], 32, 116)))
+damaged('extra-output', recipe(valid+span(day), 152))
+damaged('framing', struct.pack('<II', 0x8000000f, 148)+bytes(8), separate=True)
+damaged('truncated', recipe(valid)[:-1], separate=True)
+damaged('bad-id', recipe(span(last[:8], 140, 8)))
+damaged('bad-lane', recipe(span(v7_record(1, day*32, 1)[:8], 140, 8)))
+damaged('bad-grid', recipe(span(v7_record(1, day*32, w=16, h=2)[:8], 140, 8)))
+damaged('bad-crc', recipe(span(target[:7]+bytes([target[7]^1]), 140, 8)))
+# Valid framing and CRC, but wrong literal pixel count. TrioReplay must
+# still validate the restored v7 record before accepting a v8 tile.
+wrong = v7_record(1, day*33)
+damaged('bad-pixels', recipe(span(wrong[:8], 140, 8)+span(day), 152))
+
+if os.environ.get('TRIO_INK_LIBRARY'):
+    from bank import reader
+    for lane, name in enumerate(('dali', 'night')):
+        read = reader(root/'Toys'/name)
+        for i in reversed(range(len(expected[lane]))):
+            assert read(i).tobytes() == expected[lane][i]
+    for folder in (root/'damaged').iterdir():
+        read = reader(folder)
+        assert read(2).tobytes() == day*32
+        try:
+            read(1)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f'Accepted damaged v8 tile: {folder.name}')
+        assert read(0).tobytes() == day*32
+    print('PASS independent Python v8 page boundaries, spans and replay')

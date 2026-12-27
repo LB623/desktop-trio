@@ -9,13 +9,10 @@ import struct
 import zlib
 from concurrent.futures import ProcessPoolExecutor
 
-import brotli
 import numpy as np
 
-from archive import dump
+from segments import build_helper,write_pages
 from compact import partners,compatible
-
-PAGE=768*1024
 
 
 def pack_masks(data):
@@ -90,7 +87,7 @@ class Painter:
 
 def pack(job):
     from contextlib import ExitStack
-    folders,targets,library=job
+    folders,targets,library,helper=job
     painter=Painter(library)
     first=folders[0]
     guest=first.parent.name=='Friends'
@@ -107,55 +104,30 @@ def pack(job):
         count=len(inputs[0][-1])
         if len(inputs)==2 and [b[2:] for b in inputs[0][-1]]!=[b[2:] for b in inputs[1][-1]]:
             raise ValueError(f'Paired layouts differ in {first}')
-        pages=[]
-        data=bytearray()
-        positions=[[] for _ in inputs]
         repaired=literal=0
-        for target in targets:
-            target.mkdir(parents=True,exist_ok=True)
-        with (targets[0]/'poses.bin').open('wb') as output:
-            def flush():
-                if data:
-                    coded=brotli.compress(bytes(data),quality=11)
-                    pages.append([output.tell(),len(coded),len(data)])
-                    output.write(coded)
-                    data.clear()
+
+        def records():
+            nonlocal repaired,literal
             for i in range(count):
-                records=[painter.encode(*source,i,guest,k) for k,source in enumerate(inputs)]
-                if len(data)+sum(len(item) for item,_ in records)>PAGE:
-                    flush()
-                for lane,(record,patches) in enumerate(records):
+                for lane,source in enumerate(inputs):
+                    record,patches=painter.encode(*source,i,guest,lane)
                     if patches<0:
                         literal+=1
                     else:
                         repaired+=patches
-                    if len(data)+len(record)>2097152:
-                        flush()
-                    if len(record)>2097152:
-                        raise ValueError(f'Oversize tile in {first}')
-                    positions[lane].append([len(pages),len(data),*inputs[lane][-1][i][2:]])
-                    data.extend(record)
-            flush()
-            size=output.tell()
-        for lane,target in enumerate(targets):
-            info=dict(version=7,pages=pages,palette=[])
-            if len(targets)==2:
-                info['lane']=lane
-            if lane:
-                (target/'poses.bin').write_bytes(b'')
-            dump(target/'index.json',positions[lane])
-            dump(target/'pages.json',info)
+                    yield lane,record,*source[-1][i][2:]
+        size=write_pages(targets,records(),helper)
         print(first, count*len(inputs),size,repaired,literal,flush=True)
 
 
-def jobs(source,target,library):
+def jobs(source,target,library,helper):
     folders={f.parent for f in source.rglob('poses.bin')}
     if not folders:
         raise ValueError('Empty artwork tree')
     pairs={a:b for a,b in partners(source) if a in folders and b in folders and compatible(a,b)}
     for first in sorted(folders-set(pairs.values())):
         group=[first,pairs[first]] if first in pairs else [first]
-        yield group,[target/f.relative_to(source) for f in group],library
+        yield group,[target/f.relative_to(source) for f in group],library,helper
 
 
 def encode(source,target,library):
@@ -169,8 +141,9 @@ def encode(source,target,library):
                     ignore=shutil.ignore_patterns('poses.bin','index.json','pictures.bin','pictures.json','hit.bin',
                                                   '.packed','.DS_Store'))
     write_masks(source,target)
+    helper=build_helper(library.parent)
     with ProcessPoolExecutor(max_workers=min(6,os.cpu_count() or 1)) as pool:
-        list(pool.map(pack,jobs(source,target,library)))
+        list(pool.map(pack,jobs(source,target,library,helper)))
 
 
 if __name__=='__main__':

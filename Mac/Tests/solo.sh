@@ -10,7 +10,7 @@ if test -s "$app/Contents/Frameworks/libTrioInk.dylib"; then
 fi
 sources=(Player/{Frames,Friends,Personal,FriendPlane,FriendCanvas,Keepsakes,Placement}.swift Tests/{Surface,SoloFilm}.swift)
 shasum -a 256 "$app/Contents/MacOS/Solo" "${sources[@]}" >"$out/inputs.sha256"
-swiftc -O -parse-as-library -swift-version 5 "${sources[@]}" -o "$out/run"
+swiftc -D TRIO_SOLO -O -parse-as-library -swift-version 5 "${sources[@]}" -o "$out/run"
 "$out/run" "$app/Contents/Resources" >"$out/timing.csv"
 tail -2 "$out/timing.csv"
 if [[ "${2:-}" != --check ]]; then

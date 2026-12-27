@@ -12,7 +12,7 @@ ready() {
     # the secondary lane can have an empty poses.bin placeholder.
     local header="${1%/*}/pages.json"
     [[ "$1" == */poses.bin && -f "$1" && -s "$header" ]] &&
-        [[ "$(plutil -extract version raw -o - "$header")" == [34567] &&
+        [[ "$(plutil -extract version raw -o - "$header")" == [345678] &&
            "$(plutil -extract lane raw -o - "$header")" == 1 ]]
 }
 
@@ -66,7 +66,7 @@ mkdir -p "$contents/MacOS" "$contents/Resources"
 # A new or substituted character may be the only bank that needs replay.
 uses_ink=false
 while IFS= read -r -d '' header; do
-    if [[ "$(plutil -extract version raw -o - "$header")" == 7 ]]; then
+    if [[ "$(plutil -extract version raw -o - "$header")" == [78] ]]; then
         uses_ink=true
         break
     fi

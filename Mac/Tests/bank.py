@@ -5,6 +5,7 @@ import os
 import struct
 import sys
 import zlib
+from bisect import bisect_right
 from functools import lru_cache
 from pathlib import Path
 
@@ -141,10 +142,63 @@ def replay():
                          ctypes.c_int,ctypes.c_int,ctypes.c_void_p]
             fn.restype=ctypes.c_bool
             return fn
-    raise FileNotFoundError('Build libTrioInk.dylib before checking v7 banks')
+    raise FileNotFoundError('Build libTrioInk.dylib before checking drawing banks')
 
 
-def picture(raw,start,w,h,i,lane):
+def segment_index(raw):
+    """Map valid page boundaries without expanding any earlier recipes."""
+    records,anchors={},[]
+    pos=0
+    while pos+4<=len(raw):
+        tag,=struct.unpack_from('<I',raw,pos)
+        size=tag&0x7fffffff
+        minimum=20 if tag==size else 16
+        if not minimum<=size<=len(raw)-pos:
+            break
+        records[pos]=size
+        if tag==size:
+            anchors.append(pos)
+        pos+=size
+    return records,anchors
+
+
+def segment(raw,start,layout):
+    records,anchors=layout
+    if start not in records:
+        raise ValueError('Not a v8 record boundary')
+    size=records[start]
+    end=start+size
+    if not raw[start+3]&128:
+        return raw[start:end]
+    length,=struct.unpack_from('<I',raw,start+4)
+    if not size+16<length<=2_097_152:
+        raise ValueError('Invalid v8 output length')
+    out=bytearray()
+    pos=start+8
+    while pos<end:
+        if end-pos<8:
+            raise ValueError('Truncated v8 command')
+        literal,copy,source=struct.unpack_from('<HHI',raw,pos)
+        pos+=8
+        if literal>end-pos or literal+copy>length-len(out):
+            raise ValueError('Invalid v8 command size')
+        out.extend(raw[pos:pos+literal])
+        pos+=literal
+        if not copy:
+            if source or not literal or pos!=end:
+                raise ValueError('Invalid v8 literal tail')
+            break
+        # The span must be wholly inside one earlier verbatim record.
+        k=bisect_right(anchors,source)-1
+        if k<0 or copy<16 or anchors[k]>=start or source+copy>anchors[k]+records[anchors[k]]:
+            raise ValueError('Invalid v8 copy span')
+        out.extend(raw[source:source+copy])
+    if len(out)!=length or int.from_bytes(out[:4],'little')!=length:
+        raise ValueError('Truncated or mismatched v8 record')
+    return bytes(out)
+
+
+def checked_record(raw,start,w,h,i,lane):
     # Cross-check framing and lane selection independently of native replay.
     length,check=struct.unpack_from('<II',raw,start)
     if not 20<=length<=len(raw)-start:
@@ -154,16 +208,22 @@ def picture(raw,start,w,h,i,lane):
     seed=((ident*2654435761)^(w<<16)^h)&0xffffffff
     if zlib.crc32(record[8:],seed)!=check:
         raise ValueError(f'Invalid v7 record checksum at {i}')
+    return record
+
+
+def picture(record,w,h,i,lane):
     pixels=np.empty((h,w,4),dtype=np.uint8)
-    if not replay()(record,length,ident,w,h,pixels.ctypes.data):
+    if not replay()(record,len(record),i|(lane<<31),w,h,pixels.ctypes.data):
         raise ValueError(f'Unplayable v7 record at {i}')
     return pixels
 
 
-def reader(folder):
+def reader(folder,*,records=False):
     index=json.loads((folder/'index.json').read_bytes())
     header=folder/'pages.json'
     if not header.exists():
+        if records:
+            raise ValueError(f'Not a drawing bank: {folder}')
         buf=(folder/'poses.bin').read_bytes()
         def legacy(i):
             a,n,w,h=index[i]
@@ -177,7 +237,9 @@ def reader(folder):
     import brotli
     sheet=json.loads(header.read_bytes())
     version=sheet['version']
-    assert (version,len(sheet['palette'])) in ((1,255),(2,2294),(3,8414),(4,0),(5,0),(6,0),(7,0))
+    if records and version not in (7,8):
+        raise ValueError(f'Not a drawing bank: {folder}')
+    assert (version,len(sheet['palette'])) in ((1,255),(2,2294),(3,8414),(4,0),(5,0),(6,0),(7,0),(8,0))
     if version==6:
         assert folder.name=='Pickup' and 'lane' in sheet
     assert all(0<=value<32768 for value in sheet['palette'])
@@ -188,11 +250,12 @@ def reader(folder):
     assert lane in (0,1)
     source=classic(folder) if lane else folder
     buf=(source/'poses.bin').read_bytes()
-    if version==7:
+    if version in (7,8):
         pages=sheet['pages']
+        minimum=16 if version==8 else 20
         assert index and len(index)<2**31 and pages and type(lane) is int
         assert all(0<=a and 0<n<=len(buf)-a and 0<size<=2_097_152 for a,n,size in pages)
-        assert all(0<=p<len(pages) and 0<=start<=pages[p][2]-20 and
+        assert all(0<=p<len(pages) and 0<=start<=pages[p][2]-minimum and
                    1<=w<=640 and 1<=h<=420 for p,start,w,h in index)
         if lane:
             assert dict(sheet,lane=0)==json.loads((source/'pages.json').read_bytes())
@@ -222,6 +285,21 @@ def reader(folder):
         assert len(raw)==size
         return raw
 
+    @lru_cache(8)
+    def layout(p):
+        return segment_index(page(p))
+
+    def record(i):
+        p,start,w,h=index[i]
+        raw=page(p)
+        if version==8:
+            raw=segment(raw,start,layout(p))
+            start=0
+        return checked_record(raw,start,w,h,i,lane)
+
+    if records:
+        return record
+
     def indexed(raw,start,n):
         count=int.from_bytes(raw[start+1:start+5],'little')
         ids=np.frombuffer(raw,np.uint8,n,start+5)
@@ -246,10 +324,10 @@ def reader(folder):
 
     def decode(i):
         p,start,w,h=index[i]
+        if version in (7,8):
+            return picture(record(i),w,h,i,lane)
         raw=page(p)
         n=w*h
-        if version==7:
-            return picture(raw,start,w,h,i,lane)
         if version>=4:
             return predicted(raw,start,w,h,colors,matrix,lane,version)
         if raw[start]==0:
@@ -304,7 +382,7 @@ def inventory(original,release):
         header=path.with_name('pages.json')
         expected.add(header)
         sheet=json.loads((release/header).read_bytes())
-        if sheet['version']==7:
+        if sheet['version'] in (7,8):
             if sheet.get('lane')==1:
                 assert (release/path).stat().st_size==0
         elif sheet['version']>=4:
@@ -335,7 +413,33 @@ def inventory(original,release):
     print('PASS asset inventory',len(actual),'files,',base_bytes,'base mask bytes')
 
 
+def compare_records(reference,release):
+    """Compare every drawing byte, including commands that leave no visible mark."""
+    def banks(root):
+        return {p.parent.relative_to(root) for p in root.rglob('pages.json')
+                if json.loads(p.read_bytes())['version'] in (7,8)}
+    expected=banks(reference)
+    assert expected and expected==banks(release),'Drawing bank list changed'
+    count=total=converted=0
+    for path in sorted(expected):
+        a,b=reference/path,release/path
+        converted+=json.loads((b/'pages.json').read_bytes())['version']==8
+        before,after=reader(a,records=True),reader(b,records=True)
+        ia,ib=[json.loads((p/'index.json').read_bytes()) for p in (a,b)]
+        assert len(ia)==len(ib),path
+        for i,(old,new) in enumerate(zip(ia,ib)):
+            original=before(i)
+            if old[2:]!=new[2:] or original!=after(i):
+                raise ValueError(f'Different drawing {path} #{i}')
+            count+=1
+            total+=len(original)
+    print('PASS',len(expected),'drawing banks,',converted,'v8,',count,'records,',total,'restored bytes')
+
+
 if __name__=='__main__':
+    if sys.argv[1:2]==['--records']:
+        compare_records(*map(Path,sys.argv[2:]))
+        sys.exit(0)
     original,release=map(Path,sys.argv[1:])
     inventory(original,release)
     checked=0
@@ -347,4 +451,4 @@ if __name__=='__main__':
             assert np.array_equal(raw(i),packed(i)),(bank,i)
             checked+=1
     assert checked
-    print('PASS Python framing and RGBA samples (v7 uses native replay)',checked)
+    print('PASS Python framing and RGBA samples (v7/v8 use native replay)',checked)

@@ -90,7 +90,7 @@ final class Frames {
     private let neighbors:Neighbors?
     private let lane:Int
     private let shortCodes:Bool
-    private let drawings:Bool
+    private let drawings,segmented:Bool
     private typealias Replay = @convention(c) (UnsafeRawPointer,Int,UInt32,Int32,Int32,UnsafeMutableRawPointer)->Bool
     // The application only loads its own signed framework. CLI checks use
     // the local build, or explicitly point to the release under comparison.
@@ -264,6 +264,13 @@ final class Frames {
     // Keep the most recently read pages. A cost-only cache can evict a
     // just-decoded page on every frame when several actors change poses.
     // Each page is validated at <= 2 MiB. Never hold the lock while decoding.
+#if TRIO_SOLO
+    // One companion and its next page. The largest supported page
+    // must fit even if the bank has only a single, oversized drawing.
+    private static let pageLimit=2*1024*1024
+#else
+    private static let pageLimit=7*1024*1024
+#endif
     private static let pageLock=NSLock()
     private static var decoded=[(key:NSObject,data:Data)]()
     private static func cached(_ key:NSObject)->Data? {
@@ -285,7 +292,7 @@ final class Frames {
         // banks. Do not let a run of those pages pin 32 MiB afterwards.
         var bytes=data.count
         for item in decoded { bytes+=item.data.count }
-        while decoded.count>=12 || bytes>7*1024*1024 {
+        while decoded.count>=12 || bytes>pageLimit {
             bytes-=decoded.removeFirst().data.count
         }
         decoded.append((key,data))
@@ -514,7 +521,8 @@ final class Frames {
         let header=folder.appendingPathComponent("pages.json")
         let sheet=FileManager.default.fileExists(atPath:header.path)
             ? try decoder.decode(Sheet.self,from:Data(contentsOf:header)):nil
-        drawings=sheet?.version==7
+        segmented=sheet?.version==8
+        drawings=segmented || sheet?.version==7
         if drawings && Self.replay==nil { throw CocoaError(.fileReadUnknown) }
         shortCodes=sheet?.version==6
         if shortCodes && (folder.lastPathComponent != "Pickup" || sheet?.lane==nil) {
@@ -560,7 +568,7 @@ final class Frames {
                   (sheet.version==1 && sheet.palette.count==255 && sheet.lane==nil) ||
                   (sheet.version==2 && sheet.palette.count==2294 && sheet.lane==nil) ||
                   (sheet.version==3 && sheet.palette.count==8414 && (sheet.lane==0 || sheet.lane==1)) ||
-                  ((4...7).contains(sheet.version) && sheet.palette.isEmpty && (lane==0 || lane==1)),
+                  ((4...8).contains(sheet.version) && sheet.palette.isEmpty && (lane==0 || lane==1)),
                   sheet.palette.allSatisfy({ (0..<32768).contains($0) }),
                   sheet.pages.enumerated().allSatisfy({ i,p in
                       let bound=i<prefix ? opening.count:length
@@ -581,14 +589,14 @@ final class Frames {
             palette=[]
             neighbors=nil
         }
-        let short=shortCodes,vector=drawings
+        let short=shortCodes,vector=drawings,recipe=segmented
         let headerSize=short ? 13:((sheet?.version ?? 0)>=4 ? 9:1)
         guard !blocks.isEmpty,blocks.allSatisfy({ b in
             guard b.page>=0,b.offset>=0,(1...640).contains(b.width),(1...420).contains(b.height) else { return false }
             let n=b.width*b.height
             if !sheets.isEmpty {
                 guard sheets.indices.contains(b.page) else { return false }
-                let minimum=vector ? 20:headerSize+(short ? (n+3)/4:n)
+                let minimum=vector ? (recipe ? 16:20):headerSize+(short ? (n+3)/4:n)
                 return b.offset<=sheets[b.page][2]-minimum
             }
             return b.offset>0 && b.offset<=length && b.page<=length-b.offset-(count == nil ? (n+7)/8 : 0)
@@ -700,6 +708,68 @@ final class Frames {
         return valid ? rgba : nil
     }
 
+    // A v8 recipe only points into verbatim records that precede it on
+    // this page. Walk the framing, never draw or recursively expand them.
+    // The original ID, lane, dimensions and checksum still go to TrioReplay.
+    private static func drawSegment(_ data:UnsafeRawBufferPointer,_ offset:Int,
+                                    _ draw:(UnsafeRawPointer,Int)->Bool)->Bool {
+        let page=data.baseAddress!
+        @inline(__always) func word(_ at:Int)->Int {
+            Int(UInt32(littleEndian:page.loadUnaligned(fromByteOffset:at,as:UInt32.self)))
+        }
+        var anchors=[Range<Int>]()
+        var start=0
+        while start<offset {
+            let header=word(start)
+            let len=header & 0x7fffffff
+            let raw=header==len
+            guard len >= (raw ? 20:16),len<=offset-start else { return false }
+            if raw { anchors.append(start..<(start+len)) }
+            start+=len
+        }
+        let header=word(offset)
+        let length=header & 0x7fffffff
+        guard length<=data.count-offset else { return false }
+        if header==length {
+            return length>=20 && draw(page+offset,length)
+        }
+        let size=word(offset+4)
+        guard length>=16,length+16<size,size<=2_097_152,!anchors.isEmpty else { return false }
+        let end=offset+length
+        var record=Data(count:size)
+        return record.withUnsafeMutableBytes { buffer in
+            let out=buffer.baseAddress!
+            var i=offset+8,at=0
+            while i<end {
+                guard end-i>=8 else { return false }
+                let command=word(i),source=word(i+4)
+                let literal=command & 65535,copy=command>>16
+                i+=8
+                guard literal<=end-i,literal+copy<=size-at else { return false }
+                if literal>0 {
+                    (out+at).copyMemory(from:page+i,byteCount:literal)
+                    at+=literal
+                    i+=literal
+                }
+                if copy==0 {
+                    guard source==0,literal>0,i==end else { return false }
+                } else {
+                    var lo=0,hi=anchors.count
+                    while lo<hi {
+                        let mid=(lo+hi)/2
+                        if anchors[mid].upperBound<=source { lo=mid+1 } else { hi=mid }
+                    }
+                    guard copy>=16,lo<anchors.count,source>=anchors[lo].lowerBound,
+                          source+copy<=anchors[lo].upperBound else { return false }
+                    (out+at).copyMemory(from:page+source,byteCount:copy)
+                    at+=copy
+                }
+            }
+            return at==size && UInt32(littleEndian:out.loadUnaligned(as:UInt32.self))==UInt32(size)
+                && draw(UnsafeRawPointer(out),size)
+        }
+    }
+
     func pixels(_ id:Int)->Data? {
         let b=index[id],n=b.width*b.height
         if pages.isEmpty { return expand(bytes,b.page,b.offset,n*4,COMPRESSION_ZLIB) }
@@ -709,8 +779,11 @@ final class Frames {
             let key=UInt32(id)|(UInt32(lane)<<31)
             let valid=page.withUnsafeBytes { src in
                 rgba.withUnsafeMutableBytes { dst in
-                    paint(src.baseAddress!+b.offset,page.count-b.offset,key,
-                          Int32(b.width),Int32(b.height),dst.baseAddress!)
+                    func draw(_ p:UnsafeRawPointer,_ length:Int)->Bool {
+                        paint(p,length,key,Int32(b.width),Int32(b.height),dst.baseAddress!)
+                    }
+                    if segmented { return Self.drawSegment(src,b.offset,draw) }
+                    return draw(src.baseAddress!+b.offset,page.count-b.offset)
                 }
             }
             return valid ? rgba:nil
