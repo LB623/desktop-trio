@@ -19,7 +19,7 @@ int analogRead(uint8_t pin);
 
 struct TestSerial {
     std::string input, last;
-#ifdef POCKET_RGB_PINS
+#if defined(POCKET_RGB_PINS) || defined(POCKET_PORTRAIT_TEST)
     std::string reports;
 #endif
     int space=128, replies=0;
@@ -36,7 +36,7 @@ struct TestSerial {
     size_t write(const uint8_t *bytes,size_t n) {
         assert(n==39 && int(n)<=space);
         last.assign(reinterpret_cast<const char *>(bytes),n);
-#ifdef POCKET_RGB_PINS
+#if defined(POCKET_RGB_PINS) || defined(POCKET_PORTRAIT_TEST)
         reports+=last;
 #endif
         ++replies;

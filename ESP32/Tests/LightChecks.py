@@ -26,6 +26,7 @@ class Board:
         self.ack = None
         self.covered = False
         self.edges = []
+        self.features = 3
 
     def step(self, data=b"", raw=200, down=False, fault=False):
         self.proc.stdin.write(bytes((raw, down | (fault<<1), len(data))) + data)
@@ -45,7 +46,7 @@ class Board:
                 body = bytes.fromhex(line[2:-5].decode())
                 assert envelope(b"A", body) == line
                 ver, caps, nonce, sid, seq, shaded, _ = struct.unpack("<BBIIIBB", body)
-                assert (ver, caps, nonce, sid, seq) == (1, 3, *self.ack[2:5])
+                assert (ver, caps, nonce, sid, seq) == (1, self.features, *self.ack[2:5])
                 if self.covered != bool(shaded):
                     self.edges.append((self.ms, shaded))
                 self.covered = bool(shaded)

@@ -28,12 +28,16 @@ void sendStatus(uint32_t now) {
     if (Serial.availableForWrite() < int(n)) return;
     Serial.write(reinterpret_cast<const uint8_t *>(line),n);
     lastBeat = now;
-    if (lamp.capabilities() && linkState.session() && screen==1 &&
+    const uint8_t features=lamp.capabilities() | (linkState.hasPortraitSeat() ? 4:0);
+    if (features && linkState.session() && screen==1 &&
         !(linkState.sample(now).flags & Hidden) && Serial.availableForWrite()>=39) {
         static uint8_t counter=0;
         n=accessory(line,linkState.challenge(),linkState.session(),linkState.sequence(),
-                    lamp.capabilities(),lamp.covered(),++counter);
-        if (Serial.write(reinterpret_cast<const uint8_t *>(line),n)==n) linkState.offerLamp(true);
+                    features,lamp.covered(),++counter);
+        if (Serial.write(reinterpret_cast<const uint8_t *>(line),n)==n) {
+            linkState.offerLamp(features&1);
+            linkState.offerPortrait(features&4);
+        }
     }
 }
 
@@ -144,6 +148,7 @@ void loop() {
     bool repaint=linkState.expired(now);
     if (repaint) identify(now);
     const bool wasConnected = linkState.session()!=0;
+    const bool portraitSeat = linkState.hasPortraitSeat();
     const bool update = linkState.updateNeeded();
     bool accepted=false, visibleAgain=false;
     // Bound each pass so a busy serial port cannot starve the display.
@@ -153,12 +158,15 @@ void loop() {
         static bool hidden=false;
         bool next=(linkState.sample(now).flags & Hidden)!=0;
         visibleAgain=hidden && !next;
-        repaint |= !wasConnected || hidden!=next;
+        // Never leave the previous user's portrait on the LCD after a
+        // replacement or a removal between regular 40 ms refreshes.
+        repaint |= !wasConnected || hidden!=next || portraitSeat || linkState.hasPortraitSeat();
         hidden=next;
         pairedOnce=true;
     }
     repaint |= update!=linkState.updateNeeded();
-    bool report = (!wasConnected && linkState.session()) || (visibleAgain && lamp.capabilities());
+    bool report = (!wasConnected && linkState.session()) || (visibleAgain && lamp.capabilities()) ||
+                  portraitSeat!=linkState.hasPortraitSeat();
     if (now-lastProbe>=1500) {
         uint8_t before = screen;
         checkScreen(now);
@@ -181,6 +189,7 @@ void loop() {
     if (screen!=1) {
         displayedLight={};
         linkState.offerLamp(false);
+        linkState.offerPortrait(false);
     }
     report |= lamp.update(displayedLight,now);
     if (report || now-lastBeat>=500) sendStatus(now);

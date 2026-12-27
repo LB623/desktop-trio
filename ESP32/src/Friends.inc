@@ -401,6 +401,56 @@ void postPose(Ink b, const Actor &a, bool sheep) {
     }
 }
 
+// The custom portrait fits inside the same 17-column reservation. Keep the
+// feet planted during a nod, raise the whole silhouette only for a jump or
+// a pickup, and leave facial features entirely to the artist.
+void portraitPose(Ink b, const Actor &a, const Portrait &picture) {
+    int duration=180;
+    switch (a.move) {
+    case Move::Pat: duration=60; break;
+    case Move::Cheer: duration=216; break;
+    case Move::Lift: duration=12; break;
+    case Move::Grab: case Move::Watch: duration=72; break;
+    case Move::Drop: duration=36; break;
+    case Move::Yawn: case Move::Wake: duration=48; break;
+    default: break;
+    }
+    const int d=(a.look & Left) ? -1:1;
+    const int x=a.x, f=a.duration>1 ? int(a.frame)*(duration-1)/(a.duration-1) : 0;
+    const FriendBeat p=friendBeat(a.move,f,true);
+    const int base=a.y-p.air;
+    const int top=base-19+clamp(p.nod,-1,4)-p.breath;
+    for (int r=0; r<20; ++r) {
+        // Coalesce nearby rows on compression, duplicate on extension,
+        // so that even a one-pixel contour stays connected.
+        int y=mix(top,base,r,19);
+        int next=mix(top,base,r+1,19);
+        for (int c=0; c<16; ++c) {
+            if (!(picture.rows[2*r+c/8] & (128u>>(c%8)))) continue;
+            int column=x-8+(d>0 ? c:15-c);
+            b.pixel(column,y);
+            if (next>y+1) b.pixel(column,y+1);
+        }
+    }
+    if (a.move==Move::Pat && f>=6 && f<38) {
+        b.star(x+4*d,top-3-arc(f-6,32,2),1);
+    } else if (a.move==Move::Cheer) {
+        // A pair of sparks lifts off before the bounce and rejoins on landing.
+        for (int k=-1; k<=1; k+=2) {
+            const int age=f-(k<0 ? 33:47);
+            if (age>=0 && age<121)
+                b.star(x+d*k*(3+arc(age,120,3)),clamp(top-3-arc(age,120,2),2,27),1);
+        }
+    } else if (a.move==Move::Grab || a.move==Move::Lift) {
+        const int grip=top-2;
+        b.line(x-2,grip,x,grip-2);
+        b.line(x,grip-2,x+2,grip);
+    } else if (a.move==Move::Nap || (a.move==Move::Yawn && f>=42) ||
+               (a.move==Move::Wake && f<5)) {
+        sleeping(b,x+4*d,top-6,a.move==Move::Nap ? f:0);
+    }
+}
+
 void friendPose(Ink b, const Actor &a) {
     const bool bunny=a.role==Role::Bunny;
     if ((bunny && a.id==252) || (a.role==Role::Seal && a.id==253)) {

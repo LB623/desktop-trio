@@ -1054,7 +1054,8 @@ void render(const Snapshot &s, uint8_t *pixels) {
         p=pose(s,a);
         bool linked=(s.owners & (1u<<i))!=0;
         if (a.role==Role::Bunny || a.role==Role::Seal) {
-            friendPose(b,a);
+            if (a.id==251 && a.role==Role::Bunny && s.portrait.ready) portraitPose(b,a,s.portrait);
+            else friendPose(b,a);
             continue;
         }
         if (s.scene==Scene::Solo && s.prop==Prop::Crate && (linked || distance(p.x-s.x)==loadSide(s)+9)) {

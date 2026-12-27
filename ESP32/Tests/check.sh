@@ -16,6 +16,8 @@ clang++ -std=c++11 -Wall -Wextra -Werror -pedantic -O2 -ITests/fakes -Iinclude \
     -DPOCKET_RGB_PINS=100,101,102 -DPOCKET_RGB_INVERT=0 -DPOCKET_LIGHT_PIN=103 \
     -DPOCKET_LIGHT_DARK=50 -DPOCKET_LIGHT_BRIGHT=160 \
     src/main.cpp src/Link.cpp src/Render.cpp Tests/LightBoard.cpp -o "$work/light-board"
+clang++ -std=c++11 -Wall -Wextra -Werror -pedantic -O2 -ITests/fakes -Iinclude \
+    -DPOCKET_PORTRAIT_TEST src/main.cpp src/Link.cpp src/Render.cpp Tests/LightBoard.cpp -o "$work/portrait-board"
 swiftc -swift-version 5 -O -parse-as-library ../Mac/Pocket/{PocketWire,PocketPort}.swift Tests/LightPort.swift -o "$work/light-port"
 {
     "$work/boardloop"
@@ -25,6 +27,7 @@ swiftc -swift-version 5 -O -parse-as-library ../Mac/Pocket/{PocketWire,PocketPor
     python3 -B Tests/ProbeChecks.py "$work/probe-replay"
     python3 -B Tests/VirtualChecks.py "$work"
     python3 -B Tests/LightChecks.py "$work"
+    python3 -B Tests/PortraitChecks.py "$work"
     python3 -B Tests/FlashChecks.py "$work"
     if [[ -x .venv/bin/python && -d .pio-core/packages/tool-esptoolpy ]]; then
         .venv/bin/python -B Tests/FlashChecks.py "$work" --esptool .pio-core/packages/tool-esptoolpy

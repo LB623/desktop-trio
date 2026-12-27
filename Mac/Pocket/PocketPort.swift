@@ -48,21 +48,25 @@ final class PocketPort {
     private let tap:()->Void
     private let lock=NSLock()
     private var current:(Pocket.Show,Double)?
-    private var sensor:(input:Pocket.LightInput,time:Double,counter:UInt8)?
+    private var sensor:(event:Pocket.Accessory,time:Double)?
     private var inputEpoch:UInt64=0
     private var lightReadyAt:Double?
+    private var portraitReadyAt:Double?
     private var scheduled=false
     private var lastSample:Double?
     private var stopped=false
 
     // No queued edge events. Only sample the current, freshly negotiated board.
     var light:Pocket.LightInput? {
-        let now=ProcessInfo.processInfo.systemUptime
+        guard let event=negotiated(ProcessInfo.processInfo.systemUptime),event.lamp else { return nil }
+        return event.input
+    }
+    private func negotiated(_ now:Double)->Pocket.Accessory? {
         lock.lock()
         defer { lock.unlock() }
         guard let (show,stamp)=current,!show.hidden,now-stamp<0.35,
               let sensor,now-sensor.time<1.1 else { return nil }
-        return sensor.input
+        return sensor.event
     }
 
     init(path:String,change:@escaping (State)->Void,tap:@escaping ()->Void) {
@@ -150,6 +154,7 @@ final class PocketPort {
     }
     private func resetLight() {
         lightReadyAt=nil
+        portraitReadyAt=nil
         lock.lock()
         sensor=nil
         inputEpoch &+= 1
@@ -175,11 +180,14 @@ final class PocketPort {
         lock.lock()
         defer { lock.unlock() }
         if let prior=sensor,now-prior.time<1.1 {
-            guard Int8(bitPattern:a.counter &- prior.counter)>0 else { return }
+            guard Int8(bitPattern:a.counter &- prior.event.counter)>0 else { return }
         } else {
-            lightReadyAt=now
+            lightReadyAt=nil
+            portraitReadyAt=nil
         }
-        sensor=(a.input,now,a.counter)
+        lightReadyAt=a.lamp ? (lightReadyAt ?? now):nil
+        portraitReadyAt=a.portrait ? (portraitReadyAt ?? now):nil
+        sensor=(a,now)
     }
     private func openPort(_ now:Double) {
         retryAt=now+1
@@ -248,7 +256,7 @@ final class PocketPort {
         guard !stopped,fd>=0,challenge != 0 else { return }
         let (show,stamp)=latest(now)
         if show.hidden {
-            if lightReadyAt != nil { resetLight() }
+            if lightReadyAt != nil || portraitReadyAt != nil { resetLight() }
             // A truncated line cannot be committed. The next '@' resynchronizes.
             if !partialHidden { partial.removeAll() }
         }
@@ -263,8 +271,14 @@ final class PocketPort {
             partialHidden=show.hidden
             partial=Pocket.packet(show,challenge:challenge,session:session,sequence:sequence,
                                   tick:UInt32(truncatingIfNeeded:UInt64(stamp*60)))
-            if let rgb=show.light,!show.actors.isEmpty,let ready=lightReadyAt,stamp>=ready,light != nil {
-                partial=Pocket.lamp(rgb,challenge:challenge,session:session,sequence:sequence)+partial
+            if !show.hidden,!show.actors.isEmpty,let event=negotiated(now) {
+                if event.lamp,let rgb=show.light,let ready=lightReadyAt,stamp>=ready {
+                    partial=Pocket.lamp(rgb,challenge:challenge,session:session,sequence:sequence)+partial
+                }
+                if event.portrait,let pixels=show.portrait,let ready=portraitReadyAt,stamp>=ready,
+                   show.actors.prefix(Pocket.capacity).contains(where:{ $0.id==251 && $0.role == .bunny }) {
+                    partial=Pocket.portrait(pixels,challenge:challenge,session:session,sequence:sequence)+partial
+                }
             }
             lastSend=now
             lastSample=stamp

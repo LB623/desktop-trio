@@ -11,6 +11,10 @@ import Darwin
         var stage=Pocket.Show()
         stage.actors=[Pocket.Actor(id:77,role:.guest,x:31),
                       Pocket.Actor(id:95,role:.bunny,move:.nap,frame:10,duration:180,x:94)]
+        if CommandLine.arguments.contains("--portrait") {
+            stage.actors[0]=Pocket.Actor(id:251,role:.bunny,x:31)
+            stage.setPortrait(Array(0..<40))
+        }
         let gold=Pocket.RGB(r:236,g:145,b:32), ember=Pocket.RGB(r:8,g:2,b:1)
         var enabled=true, previous:Pocket.LightInput?
         precondition(fcntl(STDIN_FILENO,F_SETFL,O_NONBLOCK)==0)
@@ -26,6 +30,8 @@ import Darwin
                 case 112:stage.actors[0].paused.toggle()
                 case 108:enabled.toggle()
                 case 114:stage.actors.removeFirst()
+                case 97:stage.setPortrait(Array(40..<80))
+                case 109:stage.setPortrait(Array(0..<39))
                 default:preconditionFailure()
                 }
             }

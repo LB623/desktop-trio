@@ -4,7 +4,9 @@
 #include "fakes/Board.h"
 #include <iostream>
 
-static uint8_t raw, rgb[3], configured=0, attached=0;
+static uint8_t raw, rgb[3];
+#ifdef POCKET_RGB_PINS
+static uint8_t configured=0, attached=0;
 
 uint32_t ledcSetup(uint8_t channel,uint32_t hz,uint8_t bits) {
     assert(channel==configured++ && hz==2000 && bits==8);
@@ -21,10 +23,13 @@ int analogRead(uint8_t pin) {
     assert(pin==103);
     return raw;
 }
+#endif
 
 int main() {
     setup();
+#ifdef POCKET_RGB_PINS
     assert(configured==3 && attached==3);
+#endif
     int sample;
     while ((sample=std::cin.get())!=EOF) {
         raw=sample;

@@ -36,6 +36,11 @@ public:
         offered=ready;
         if (!ready) current=pending={};
     }
+    bool hasPortraitSeat() const { return last.hasPortraitSeat(); }
+    void offerPortrait(bool ready) {
+        portraitOffered=ready;
+        if (!ready) last.portrait=portrait={};
+    }
     Snapshot sample(uint32_t now) const;
 private:
     uint8_t bytes[MaxPayload+2] = {};
@@ -47,6 +52,9 @@ private:
     bool offered = false;
     RGB pending = {}, current = {};
     uint32_t pendingSeq = 0, pendingAt = 0;
+    bool portraitOffered = false;
+    Portrait portrait = {};
+    uint32_t portraitSeq = 0, portraitAt = 0;
     bool accept(uint32_t now);
 };
 }  // namespace pocket

@@ -35,6 +35,10 @@ enum Pocket {
         var actors=[Actor]()
         private(set) var light:RGB?=nil
         mutating func setLight(_ rgb:RGB?) { light=rgb }
+        private(set) var portrait:[UInt8]?=nil
+        mutating func setPortrait(_ bytes:[UInt8]?) {
+            portrait=bytes?.count==40 ? bytes:nil
+        }
     }
     struct Status:Equatable {
         let version,artwork:UInt8
@@ -43,6 +47,7 @@ enum Pocket {
     }
     struct Accessory {
         let challenge,session,sequence:UInt32
+        let lamp,portrait:Bool
         let input:LightInput
         let counter:UInt8
     }
@@ -97,6 +102,14 @@ enum Pocket {
         }
         return line(bytes+[rgb.r,rgb.g,rgb.b])
     }
+    static func portrait(_ pixels:[UInt8],challenge:UInt32,session:UInt32,sequence:UInt32)->[UInt8] {
+        guard pixels.count==40 else { return [] }
+        var bytes:[UInt8]=[80,1] // P, 16x20 pixels, MSB first
+        for n in [challenge,session,sequence] {
+            for shift in stride(from:0,to:32,by:8) { bytes.append(UInt8(truncatingIfNeeded:n>>shift)) }
+        }
+        return line(bytes+pixels)
+    }
     private static func line(_ payload:[UInt8])->[UInt8] {
         var bytes=payload
         let sum=crc(bytes)
@@ -138,9 +151,12 @@ enum Pocket {
             }
             guard word(3) != 0 else { return nil }
             if b[0]==65 {
-                guard b[1]==1,b[2]&1 != 0,word(7) != 0,b[15]<=1 else { return nil }
-                let sense=b[2]&2 != 0
+                let lamp=(b[2]&1) != 0
+                let portrait=(b[2]&4) != 0
+                guard b[1]==1,lamp || portrait,word(7) != 0,b[15]<=1 else { return nil }
+                let sense=lamp && (b[2]&2) != 0
                 accessory=Accessory(challenge:word(3),session:word(7),sequence:word(11),
+                                    lamp:lamp,portrait:portrait,
                                     input:LightInput(canSense:sense,covered:sense && b[15]==1),counter:b[16])
                 return nil
             }

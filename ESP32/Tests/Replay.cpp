@@ -14,18 +14,33 @@ using namespace pocket;
 int main(int argc,char **argv) {
     const bool continuous=argc==3 && std::string(argv[2])=="--continuous";
     assert(argc==2 || continuous);
-    if (std::string(argv[1])=="--native") {
+    const bool custom=std::string(argv[1])=="--portrait";
+    if (std::string(argv[1])=="--native" || custom) {
         Receiver board;
         board.start(701);
         std::string line;
         uint8_t image[BufferSize];
         uint32_t frame=0;
+        if (custom) {
+            // The initial S establishes the same binding and reserved seat
+            // that the virtual board acknowledges before accepting P.
+            assert(std::getline(std::cin,line));
+            for (auto b:line) assert(!board.receive(b,0));
+            assert(board.receive('\n',0) && board.sequence()==0 && board.hasPortraitSeat());
+            board.offerPortrait(true);
+        }
         while (std::getline(std::cin,line)) {
             const uint32_t now=++frame*1000/60;
+            if (custom && line.compare(0,2,"@P")==0) {
+                for (auto b:line) assert(!board.receive(b,now));
+                assert(!board.receive('\n',now));
+                assert(std::getline(std::cin,line));
+            }
             for (auto b:line) assert(!board.receive(b,now));
             assert(board.receive('\n',now));
             Snapshot pose=board.sample(now);
-            assert(pose.sequence==frame && pose.tick==frame && !(pose.flags&Hidden));
+            assert(pose.sequence==frame && pose.tick==frame && (custom || !(pose.flags&Hidden)));
+            if (custom) board.offerPortrait(pose.hasPortraitSeat());
             render(pose,image);
             std::cout.write(reinterpret_cast<const char *>(image),BufferSize);
         }

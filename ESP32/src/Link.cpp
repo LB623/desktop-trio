@@ -72,31 +72,33 @@ void Receiver::start(uint32_t challenge) {
     length = -1;
     incompatible = false;
     offerLamp(false);
+    offerPortrait(false);
     last = {};
 }
 
 bool Receiver::receive(char c, uint32_t now) {
     if (c == '@') {
-        if (length >= 0) pending = {};
+        if (length >= 0) { pending = {}; portrait = {}; }
         length = 0;
         return false;
     }
     if (length < 0) return false;
     if (!length) {
         kind = c;
-        length = c == 'S' || c == 'L' ? 1 : -1;
+        length = c == 'S' || c == 'L' || c == 'P' ? 1 : -1;
         if (c != 'S') pending = {};
+        if (c != 'S' && c != 'L') portrait = {};
         return false;
     }
     if (c == '\n') {
         bool ok = accept(now);
-        if (kind == 'S') pending = {};
+        if (kind == 'S') { pending = {}; portrait = {}; }
         length = -1;
         return ok;
     }
     const int digit = value(c);
     const size_t i = (length-1)/2;
-    if (digit < 0 || i >= sizeof(bytes)) { pending = {}; length = -1; return false; }
+    if (digit < 0 || i >= sizeof(bytes)) { pending = {}; portrait = {}; length = -1; return false; }
     if (length & 1) bytes[i] = digit << 4;
     else bytes[i] |= digit;
     ++length;
@@ -106,12 +108,21 @@ bool Receiver::receive(char c, uint32_t now) {
 bool Receiver::accept(uint32_t now) {
     if ((length & 1) == 0) return false;
     const int n = (length-1)/2 - 2;
-    if (kind == 'L' ? n != 16 : n < 30) return false;
+    if (kind == 'L' ? n != 16 : kind == 'P' ? n != 53 : n < 30) return false;
     uint16_t crc = crcStep(0xffff,kind);
     for (int i=0; i<n; ++i) crc = crcStep(crc,bytes[i]);
     if (bytes[n] != (crc>>8) || bytes[n+1] != (crc&255)) return false;
 
     Reader src{bytes};
+    if (kind == 'P') {
+        if (!portraitOffered || !bound || incompatible || expired(now) || src.u8()!=1 ||
+            src.u32()!=nonce || src.u32()!=bound) return false;
+        portraitSeq=src.u32();
+        portraitAt=now;
+        for (uint8_t &b:portrait.rows) b=src.u8();
+        portrait.ready=true;
+        return false;
+    }
     if (kind == 'L') {
         // A prefix never binds a session, advances the sequence or renews
         // the watchdog. Commit only with the matching, valid S snapshot.
@@ -151,6 +162,9 @@ bool Receiver::accept(uint32_t now) {
         found |= s.focus == a.id;
     }
     if (!found) return false;
+    if (!s.hasPortraitSeat()) offerPortrait(false);
+    else if (portrait.ready && portraitSeq==s.sequence && now-portraitAt<=100)
+        s.portrait=portrait;
     if (s.flags & Hidden) offerLamp(false);
     current = s.count && !(s.flags & Hidden) && pendingSeq==s.sequence && now-pendingAt<=100
                 ? pending : RGB{};

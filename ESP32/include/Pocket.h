@@ -33,6 +33,11 @@ struct Actor {
     uint8_t x, y;              // Horizontal centre and boot baseline on the LCD.
 };
 
+struct Portrait {
+    uint8_t rows[40]; // 16 by 20, top row first, most significant bit on the left.
+    bool ready;
+};
+
 struct Snapshot {
     uint32_t challenge, session, sequence, tick;
     uint8_t flags;
@@ -44,6 +49,13 @@ struct Snapshot {
     uint8_t x, y;                   // Centre of a free prop, bottom centre of a box.
     uint8_t count;
     Actor actors[Capacity];
+    Portrait portrait;
+    bool hasPortraitSeat() const {
+        if (flags & Hidden) return false;
+        for (int i=0; i<count; ++i)
+            if (actors[i].id==251 && actors[i].role==Role::Bunny) return true;
+        return false;
+    }
 };
 
 // Four 128-byte pages. Bit 0 is the top row of each page, 1 is dark ink.
