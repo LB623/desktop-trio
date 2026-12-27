@@ -18,6 +18,7 @@ swiftc -swift-version 5 -O -parse-as-library ../Mac/Pocket/{PocketWire,PocketPor
     "$work/board" hello | "$work/mac" | "$work/board"
     python3 Tests/port.py "$work/mac"
     python3 -B Tests/ProbeChecks.py "$work/probe-replay"
+    python3 -B Tests/VirtualChecks.py "$work"
     python3 -B Tests/FlashChecks.py "$work"
     if [[ -x .venv/bin/python && -d .pio-core/packages/tool-esptoolpy ]]; then
         .venv/bin/python -B Tests/FlashChecks.py "$work" --esptool .pio-core/packages/tool-esptoolpy

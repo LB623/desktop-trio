@@ -85,7 +85,8 @@ def source_package():
     files = [ROOT.parent / "LICENSE", ROOT.parent / "ARTWORK.md"]
     files += [ROOT / name for name in (".gitignore", "platformio.ini", "build.sh",
                                        "固件说明.md", "PROTOCOL.md", "tools/firmware.py", "tools/flash.py",
-                                       "tools/probe.py")]
+                                       "tools/probe.py", "tools/virtual.py", "Tests/BoardFilm.cpp",
+                                       "Tests/VirtualBus.h", "Tests/fakes/Arduino.h", "Tests/fakes/Wire.h")]
     files += sorted((ROOT / "include").glob("*.h")) + sorted((ROOT / "src").glob("*.cpp"))
     files.append(ROOT / "src" / "Friends.inc")
     output = DIST / "desktop-trio-esp32-keyes-source.zip"

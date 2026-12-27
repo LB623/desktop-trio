@@ -67,6 +67,10 @@ def snapshot(challenge, session, sequence, tick, hidden=False):
                 move, frame = 0, tick
             body += struct.pack("<BBBBHHBB", actor, role, look, move, frame,
                                 228 if move else LENGTH, x, 30)
+    return envelope(body)
+
+
+def envelope(body):
     crc = binascii.crc_hqx(b"S" + body, 0xffff)
     return b"@S" + body.hex().upper().encode() + b"%04X\n" % crc
 
