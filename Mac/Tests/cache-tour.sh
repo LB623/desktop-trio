@@ -2,8 +2,12 @@
 # A fresh process per build, two continuous laps in each process. Pass the
 # baseline work directory as argument three to compare every common frame.
 set -euo pipefail
+planes=false
+if [[ "${1:-}" == --planes ]]; then planes=true; shift; fi
+serial=false
+if [[ "${1:-}" == --serial-wardrobe ]]; then serial=true; shift; fi
 if [[ $# != 0 && $# != 2 && $# != 3 ]]; then
-    echo 'Usage: bash Tests/cache-tour.sh [Player app [baseline-work]]' >&2
+    echo 'Usage: bash Tests/cache-tour.sh [--planes] [--serial-wardrobe] [Player app [baseline-work]]' >&2
     exit 2
 fi
 if [[ $# -ge 2 ]]; then
@@ -30,6 +34,16 @@ for file in "$player"/*.swift; do
 done
 src+=(Pocket/{PocketWire,PocketScene}.swift Tests/{Surface,CacheTour}.swift)
 shasum -a 256 "$app/Contents/MacOS/VisitLive" "${src[@]}" Tests/cache-tour.sh >"$out/inputs.sha256"
+if [[ "$planes" == true ]]; then
+    test -f "$player/WorkSurface.swift"
+    src+=(-D TRIO_WINDOW_PLANES)
+fi
+if [[ "$serial" == false ]] && grep -q 'func prepareWear(' "$player/Stage.swift"; then
+    src+=(-D TRIO_BATCH_WEAR)
+    echo 'batch' >"$out/wardrobe.txt"
+else
+    echo 'serial' >"$out/wardrobe.txt"
+fi
 swiftc -swift-version 5 -O -j 2 -parse-as-library "${src[@]}" -o "$out/tour"
 status=0
 "$out/tour" "$app/Contents/Resources" >"$out/frames.csv" 2>"$out/tour.log" || status=$?

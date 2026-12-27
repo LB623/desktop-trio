@@ -5,7 +5,10 @@ import SpriteKit
 import Metal
 import Foundation
 
-@main enum ViewportMeter {
+#if !TRIO_WORK_METER
+@main
+#endif
+enum ViewportMeter {
     static var elapsed:Double { Double(DispatchTime.now().uptimeNanoseconds)*1e-9 }
     static var cpuTime:Double {
         var usage=rusage()

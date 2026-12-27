@@ -5,10 +5,13 @@ import Metal
 // A recording of real, independent scenes and the snapshots sent by the app.
 // No NSApplication, POSIX port, desktop events or screen contents are used.
 @main private enum PocketFilm {
-    static func main() throws {
+    @MainActor static func main() throws {
         let res=URL(fileURLWithPath:CommandLine.arguments[1])
         let out=URL(fileURLWithPath:CommandLine.arguments[2])
         let cast=try Cast(resources:res)
+#if TRIO_WORK_FILM
+        require(SceneCanvas.prepare(resources:res),"geometry sampling")
+#endif
         if CommandLine.arguments.last=="--projection" {
             try checkProjection(res,cast,out)
             return
@@ -53,6 +56,10 @@ import Metal
                 origins.append(.zero)
             }
             var buffers=surfaces.map { Data(count:$0.texture.width*$0.texture.height*4) }
+#if TRIO_WORK_FILM
+            let comparison=WorkFilm(surfaces)
+            defer { comparison.finish(name) }
+#endif
             var absent=0,seated=0,thrown=0,switched=false
             for n in 0..<length {
                 try autoreleasepool {
@@ -118,7 +125,11 @@ import Metal
                     cb.commit()
                     cb.waitUntilCompleted()
                     require(cb.status == .completed,"Metal")
+#if TRIO_WORK_FILM
+                    comparison.read(surfaces,&buffers,name,n)
+#else
                     for i in surfaces.indices { buffers[i].withUnsafeMutableBytes { surfaces[i].read($0.baseAddress!) } }
+#endif
                     let elapsed=Double(DispatchTime.now().uptimeNanoseconds-begin)/1e6
                     var data=Data(count:w*h*4)
                     if !stopped {

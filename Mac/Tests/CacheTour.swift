@@ -31,6 +31,37 @@ private struct Memory {
 // Keep the actual native canvas sizes. Hash every BGRA byte independently
 // of the panel arrangement. The transparent wings of Stage are significant.
 private final class View {
+#if TRIO_WINDOW_PLANES
+    // Preserve an old renderer for every actor in this comparison driver,
+    // including the first original frame after a 2× layer becomes ineligible.
+    private var work:WorkPlane?
+    private var guest:FriendPlane?
+    private var image:CGImage?
+    private(set) var cpu=0,legacy=0,switches=0
+    private var last:Bool?
+
+    @MainActor func output(_ cmd:MTLCommandBuffer) {
+        image=nil
+        let scene=surface.renderer.scene!
+        if let pet=scene as? FriendStage,pet.canvas != nil {
+            if guest==nil { guest=FriendPlane() }
+            require(guest!.present(pet.canvas),"window frame")
+            image=(guest!.layer.contents as! CGImage)
+        } else if scene is Stage || scene is Theatre {
+            if work==nil { work=WorkPlane() }
+            if work!.present(scene,scale:2) { image=(work!.layer.contents as! CGImage) }
+            else { work!.clear() }
+        }
+        if let last,last != (image != nil) { switches+=1 }
+        last=image != nil
+        if image==nil { surface.draw(cmd);legacy+=1 }
+        else { cpu+=1 }
+    }
+    func read() {
+        if let image { bytes=image.dataProvider!.data! as Data }
+        else { bytes.withUnsafeMutableBytes { surface.read($0.baseAddress!) } }
+    }
+#endif
     let surface:Surface
     let hit:((CGPoint)->UInt8)?
     let dx:CGFloat
@@ -56,7 +87,9 @@ private final class View {
             hit=nil
         }
     }
+#if !TRIO_WINDOW_PLANES
     func read() { bytes.withUnsafeMutableBytes { surface.read($0.baseAddress!) } }
+#endif
 
     // Hit coordinates start at the top of the 102 pt stage. Probe both sides
     // of each visible silhouette and a regular grid on every frame. Repeat at
@@ -103,6 +136,9 @@ private enum Group { case single, table, solo, visit }
 
     init(_ root:URL) async throws {
         let company=try Cast(resources:root)
+#if TRIO_WINDOW_PLANES
+        precondition(SceneCanvas.prepare(resources:root))
+#endif
         cast=company
         Memory().check("cast")
         let room=try Theatre(resources:root,cast:company), route=try Visits(resources:root)
@@ -126,6 +162,10 @@ private enum Group { case single, table, solo, visit }
         let pets=try FriendBook.load(root).filter { ["bunny","seal"].contains($0.id) }.map { FriendStage($0,left:$0.id=="seal") }
         require(pets.count==2,"tour guests")
         guests=pets
+#if TRIO_WINDOW_PLANES
+        let shadows=FriendShadows(resources:root)
+        for p in pets { require(p.chooseCanvas(shadows,scale:2),"missing 2× projection") }
+#endif
         workers=people.map { View($0,device) }
         friends=pets.map { View($0,device) }
         ensemble=View(room,device)
@@ -144,6 +184,15 @@ private enum Group { case single, table, solo, visit }
         let sample=s.toy.sample
         require(s.wear(name) && sample==s.toy.sample,"wardrobe")
         event="wear-\(s.actor.characterID)"
+    }
+
+    // Both passes run after the timed scene update and before the same draw.
+    // Older players and --serial-wardrobe keep the original one-at-a-time path.
+    func changeAll(_ look:(Int,Stage)->String) {
+#if TRIO_BATCH_WEAR
+        for (i,s) in stages.enumerated() { s.prepareWear(look(i,s)) }
+#endif
+        for (i,s) in stages.enumerated() { wear(s,look(i,s)) }
     }
 
     func scene(_ name:String,_ group:Group,_ count:Int,
@@ -166,7 +215,12 @@ private enum Group { case single, table, solo, visit }
                 for view in views { view.surface.renderer.update(atTime:time) }
                 cue(n)
                 let cmd=queue.makeCommandBuffer()!
+#if TRIO_WINDOW_PLANES
+                for view in views { view.output(cmd) }
+                CATransaction.flush()
+#else
                 for view in views { view.surface.draw(cmd) }
+#endif
                 cmd.commit()
                 cmd.waitUntilCompleted()
                 require(cmd.status == .completed,"Metal")
@@ -268,7 +322,7 @@ private enum Group { case single, table, solo, visit }
                 event="show"
             }
             if n==97 || n==191 {
-                for (i,s) in stages.enumerated() { wear(s,(i+n/96)%2==0 ? "night":"classic") }
+                changeAll { i,_ in (i+n/96)%2==0 ? "night":"classic" }
             }
         }
         let moments=Moment.allCases
@@ -288,7 +342,7 @@ private enum Group { case single, table, solo, visit }
                 guard let start else { return }
                 age=n-start
                 if age==110 {
-                    for s in stages { wear(s,s.skin.skinID=="night" ? "classic":"night") }
+                    changeAll { _,s in s.skin.skinID=="night" ? "classic":"night" }
                 }
             },until:{age>=246})
             require(start != nil && age>=246,"incomplete reaction \(j)")
@@ -352,5 +406,11 @@ private enum Group { case single, table, solo, visit }
         let tour=try await Tour(URL(fileURLWithPath:CommandLine.arguments[1]))
         print("lap,scene,n,tick,event,drawMS,readMS,footprint,resident,maxRSS,pixels,hits,packet")
         for pass in 1...2 { tour.tour(pass) }
+#if TRIO_WINDOW_PLANES
+        for (i,v) in (tour.workers+tour.friends+[tour.ensemble,tour.flight]).enumerated() {
+            let report="panel \(i) projected \(v.cpu) original \(v.legacy) switches \(v.switches)\n"
+            FileHandle.standardError.write(Data(report.utf8))
+        }
+#endif
     }
 }

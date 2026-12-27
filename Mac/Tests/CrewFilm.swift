@@ -4,10 +4,15 @@ import Metal
 // All origins belong to the synthetic stage. The second copy is a control
 // that receives the same actor inputs and never sees the marker.
 @main private enum CrewFilm {
-    static func main() throws {
+    @MainActor static func main() throws {
         let url=URL(fileURLWithPath:CommandLine.arguments[1])
         let out=URL(fileURLWithPath:CommandLine.arguments[2])
         let cast=try Cast(resources:url)
+#if TRIO_WORK_FILM
+        require(SceneCanvas.prepare(resources:url),"geometry sampling")
+        let projection=PocketScene(cast)
+        var packets=Data()
+#endif
         if CommandLine.arguments.contains("--fallback") {
             try missingOutfit(cast,out)
             return
@@ -47,6 +52,10 @@ import Metal
             let panels:[SKScene]=(theatre.map { [$0] } ?? [])+solos.map { $0 as SKScene }
             let surfaces=panels.map { Surface($0,device) }
             var buffers=surfaces.map { Data(count:$0.texture.width*$0.texture.height*4) }
+#if TRIO_WORK_FILM
+            let comparison=WorkFilm(surfaces)
+            defer { comparison.finish(take) }
+#endif
             let origins:[CGFloat]=group ? [470]:take=="solo" ? [280]:take=="lift" ? [165]:[39,197,355,513]
             var xs:[CGFloat]=(group ? [4]:[])+origins.map { $0-Placement.extensionWidth }
             var ys=[CGFloat](repeating:14,count:panels.count)
@@ -68,11 +77,16 @@ import Metal
                     var wearMS=0.0
                     // Keep the reference in its starting colours. Its timing,
                     // footprints and contact points must stay identical.
-                    func change(_ id:String?=nil) {
+                    @MainActor func change(_ id:String?=nil) {
                         let start=DispatchTime.now().uptimeNanoseconds
-                        let selection=clothing.filter { id==nil || $0.stage.actor.characterID==id }
+                        let selection=id.map { target in clothing.filter { $0.stage.actor.characterID==target } } ?? clothing
                         require(selection.count==(id==nil ? clothing.count:1),"costume selection")
                         let shift=Workwear.nextShift(selection)
+#if TRIO_BATCH_WEAR
+                        if selection.count>1 {
+                            for suit in selection { suit.stage.prepareWear(shift) }
+                        }
+#endif
                         for suit in selection { suit.change(to:shift) }
                         wearMS=Double(DispatchTime.now().uptimeNanoseconds-start)/1e6
                     }
@@ -168,7 +182,11 @@ import Metal
                     cmd.commit()
                     cmd.waitUntilCompleted()
                     require(cmd.status == .completed,"Metal")
+#if TRIO_WORK_FILM
+                    comparison.read(surfaces,&buffers,take,n)
+#else
                     for i in surfaces.indices { buffers[i].withUnsafeMutableBytes { surfaces[i].read($0.baseAddress!) } }
+#endif
                     let mid=DispatchTime.now().uptimeNanoseconds
                     var data=Data(count:w*h*4),ink=0
                     data.withUnsafeMutableBytes { dst in
@@ -217,12 +235,21 @@ import Metal
                     let pose=theatre.map { $0.clock.beat.rawValue } ?? solos[0].state.motion.rawValue
                     let away=theatre?.onStage("dali")==false
                     report+="\(frame),\(take),\(n),\(Double(mid-start)/1e6),\(Double(end-mid)/1e6),\(code),\(x),\(y),\(mark.isHidden ? 0:mark.alpha),\(pose),\(who?.displayRate ?? 60),\(duty),\(looks),\(ink),\(away),\(wearMS)\n"
+#if TRIO_WORK_FILM
+                    let snapshot=projection.snapshot(table:theatre,solos:solos,pageTime:t)
+                    require(!snapshot.actors.isEmpty,"empty pocket")
+                    packets.append(contentsOf:Pocket.packet(snapshot,challenge:701,session:23,
+                                                           sequence:UInt32(frame+1),tick:UInt32(frame)))
+#endif
                     try FileHandle.standardOutput.write(contentsOf:data)
                     frame+=1
                 }
             }
             require(located>=100 && (take != "drag" || locked>=60) && (take != "lift" || lifted>40),"coverage \(take) \(located) \(locked) \(lifted)")
         }
+#if TRIO_WORK_FILM
+        try packets.write(to:out.appendingPathComponent("packets.txt"))
+#endif
         try report.write(to:out.appendingPathComponent("crew.csv"),atomically:true,encoding:.utf8)
     }
 }
