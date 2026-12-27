@@ -2,9 +2,9 @@
 
 主仓库保留程序、绘制脚本、测试和封面。安装包、完整图集和离屏验收原片留在 Git 之外。发布用 [GitHub Releases](https://github.com/LB623/desktop-trio/releases)。以下命令在仓库根目录执行。
 
-2.0 的工坊位于 `Mac/Studio/Studio.html`。构建时随 Mac 应用签名。独立附件 `desktop-trio-studio.zip` 收录同一 HTML、工坊说明、LICENSE、ARTWORK.md 和两份经核对的原创示例 `sprig.trio` 与 `tuque.trio`。个人项目和原图不进入仓库或安装包。离屏验收方法见[验证说明](../README.md#看代码和验证)。
+2.1 的 Mac 包沿用 2.0 的工坊和固件。工坊位于 `Mac/Studio/Studio.html`。构建时随 Mac 应用签名。独立附件 `desktop-trio-studio.zip` 收录同一 HTML、工坊说明、LICENSE、ARTWORK.md 和两份经核对的原创示例 `sprig.trio` 与 `tuque.trio`。个人项目和原图不进入仓库或安装包。离屏验收方法见[验证说明](../README.md#看代码和验证)。
 
-首页为每支演示固定对应的发行版本。2.0 的换图演示用 `desktop-trio-personal.mp4`。1.60 的云朵邮局用 `desktop-trio-post.mp4`。1.50 的掌心萤火用 `desktop-trio-palm.mp4`。1.40 的隔天回礼用 `desktop-trio-gifts.mp4`。其余三支基础演示沿用 1.30 附件。窗边朋友与小屏对照片用 `desktop-trio-preview.mp4`，工友小剧场用 `desktop-trio-workers.mp4`，小屏放大演示用 `desktop-trio-lcd.mp4`。发布前按[验证说明](../README.md#看代码和验证)重放，确认影片与当前程序一致，再核对附件名和校验值。
+首页为每支演示固定对应的发行版本。2.1 用 `desktop-trio-light.mp4` 和 `desktop-trio-bunny.mp4`。2.0 的换图演示用 `desktop-trio-personal.mp4`。1.60 的云朵邮局用 `desktop-trio-post.mp4`。1.50 的掌心萤火用 `desktop-trio-palm.mp4`。1.40 的隔天回礼用 `desktop-trio-gifts.mp4`。其余三支基础演示沿用 1.30 附件。窗边朋友与小屏对照片用 `desktop-trio-preview.mp4`，工友小剧场用 `desktop-trio-workers.mp4`，小屏放大演示用 `desktop-trio-lcd.mp4`。发布前按[验证说明](../README.md#看代码和验证)重放，确认影片与当前程序一致，再核对附件名和校验值。
 
 ## 用补丁升级
 
@@ -34,7 +34,19 @@ bash Mac/Tests/banks.sh
 python3.11 Mac/package.py
 ```
 
-已有最新原图集和图标时，可将第一条命令换成 `Mac/Art/.venv/bin/python Mac/Art/compact.py --release`。如果原图、打包素材和应用之间出现多余或缺失的文件，先查明来源。换过目录结构或压缩模式时，在新目录重建可避免混入过期素材。
+正式构建使用空的 `Mac/Resources` 目标。为保护旧资源，脚本发现该目录已存在时会退出。第一次构建用 `Mac/Ink/build.sh` 获取固定版本的 rust-skia 头文件和 arm64 CPU 静态库。两份归档的 SHA-256 固定在脚本里，每次构建时校验。保留 `Mac/.build/Ink/sdk`、绘图虚拟环境和已安装依赖即可在本机复用。SDK 和原图集留在 Git 之外。
+
+已有完整的 `TRIO_PICTURES=1` 绘制结果时，以下命令可单独重打到新的 `Mac/Packed` 目录。已存在的应用请另选输出位置。普通绘制的中间图集缺少指令记录，需要重新绘制。
+
+```sh
+bash Mac/Ink/build.sh
+Mac/Art/.venv/bin/python Mac/Art/pictures.py Mac/Art/Generated Mac/Packed
+Mac/Art/.venv/bin/python Mac/Art/icon.py Mac/Packed/AppIcon.icns
+bash Mac/Player/build.sh Mac/Packed
+bash Mac/Tests/banks.sh
+```
+
+`Mac/Art/compact.py --release` 仍可用于重建旧式像素库。应用只从自身的 `Contents/Frameworks` 加载 `libTrioInk.dylib`，随附 Skia 的许可文件。命令行验收可通过 `TRIO_INK_LIBRARY` 指定本机的对应构建。
 
 逐像素检查通过后，打包工具会核验本地签名和 arm64 架构，保留应用中文名和程序执行权限，在 `dist/` 生成以版本命名的 ZIP 并打印 SHA-256。这个签名是本地签名，未经过 Apple 公证。
 
@@ -52,7 +64,13 @@ python3.11 Mac/package.py "$PWD/Mac/底下那仨·奶糖.app"
 
 ## 图集与体积
 
-日常构建使用独立的 v2 图集。发布时，程序从同一角色的每个动作库中均匀抽取至多 48 张切片，统计相邻像素的颜色组合，生成 `Characters/<角色>/neighbors.bin`。两套造型只有在轨道、尺寸和排列一致时才共用压缩页。无法配对的库可以独立保存。每个角色都有自己的色表，改一个角色不会改变其他人的色表。
+2.1 的 v7 保存按原有绘制顺序记录的路径、填色和透明度等指令。制作时，以原始 RGBA 为准，重放指令并逐像素比对。少量差异保存精确位置与颜色。无法直接重放或修补代价较高的切片使用原始像素。记录的长度和 CRC 校验涵盖图块身份、造型通道和尺寸。定版后必须核对所有切片、隐藏 RGB 和点击位，不能只看预览。个人作品始终走独立 PNG 路径。
+
+播放时每个动作库只读取需要的页。下一拍的身体、手和道具可以在后台准备，命中时仍按实际图块编号取用。松手、换装或取消动作即时生效。大页淘汰时归还映射。四位工友各自活动时，暂停后静止的窗口停止重复绘制，定位、换装与显示器变化会触发重绘。
+
+工友每帧的独立点击位图用 `HIT1` 共享相同的 256 位横行。启动时验证长度、行号和校验码，点击时直接查一行。旧的无头位图按原长度读取。文件长度恰好与旧格式相同时按旧格式处理，发行校验还须验证完整 ZIP 的 SHA-256 和应用签名。
+
+日常构建使用独立的 v2 图集。旧版压缩时，程序从同一角色的每个动作库中均匀抽取至多 48 张切片，统计相邻像素的颜色组合，生成 `Characters/<角色>/neighbors.bin`。两套造型只有在轨道、尺寸和排列一致时才共用压缩页。无法配对的库可以独立保存。每个角色都有自己的色表，改一个角色不会改变其他人的色表。
 
 v4 按相邻颜色的序号存储像素。色表以外的值保留完整 RGBA，包括完全透明处的 RGB。普通页解压后最多 2 MiB，拖起动作的页最多 1 MiB。新图块使用标记 5，旧版的标记 4 仍表示两套完整像素。播放器也可读原始图集和 v1～v3。发布时应整套复制资源，不能用新版色表搭配旧版压缩页。
 
@@ -61,6 +79,22 @@ v5 只复用同一角色、同一色表和相同两套造型的 v4 整页。三�
 1.30 的 v6 只用于成对造型的 `Pickup` 过渡。常用的前三个相邻颜色编号各占两位，第四种值表示另读一个原始编号。每四个像素按低位在前放进一个字节，最后不足四个时高位补零。扩展颜色和原始 RGBA 例外仍按原顺序保存。共享页只能引用同为 v6 的直接来源。播放器继续读取 v1 至 v5 和原始图库。
 
 首次切换压缩格式会改动大量文件，通常直接发完整包更合适。以后只改程序时，保留相同的绘制环境、图集和打包方式，补丁就能复用旧版大部分内容。
+
+## 复现 2.1 演示
+
+在 `Mac` 下运行下列命令。前三项分别打印各自的过程目录。最后一项的三个目录参数依次对应换班、邮局和工坊。目录内保留的原速前景以每秒 60 帧回放。两份 ZIP 只用于读取实际字节数，最后一项输出也放在本轮过程目录内。
+
+```sh
+source Art/.venv/bin/activate
+bash Tests/crew.sh --outfits
+bash Tests/post.sh
+bash Tests/studio.sh /path/to/studio-samples
+python -B Tests/lightPreview.py "$crew" "$post" "$studio" \
+  ../dist/desktop-trio-2.0-macOS-arm64.zip \
+  ../dist/desktop-trio-2.1-macOS-arm64.zip "$studio/light.mp4"
+```
+
+把 `crew`、`post`、`studio` 设成对应的绝对目录。工坊样例使用 2.0 的两份作品。模拟小屏来自同版固件显存。实物连线、真实窗口和能耗仍需单独验证。
 
 ## 制作增量包
 

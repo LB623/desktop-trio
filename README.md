@@ -2,13 +2,15 @@
 
 住在 Mac 桌面边上的像素小伙伴。你敲键盘，大力、阿溜和老焦掏出小键盘跟打。小满捧着一只萤火虫来串门。窗边还有垂耳兔奶糖和小海豹泡泡。卷角云羊绵绵和邮差蓝鹊啾啾，刚在这里开了间云朵邮局。
 
-[下载 Mac 版](https://github.com/LB623/desktop-trio/releases/latest) · [看 36 秒换图演示](https://github.com/LB623/desktop-trio/releases/download/v2.0/desktop-trio-personal.mp4) · [看云朵邮局](https://github.com/LB623/desktop-trio/releases/download/v1.60/desktop-trio-post.mp4) · [看隔天回礼](https://github.com/LB623/desktop-trio/releases/download/v1.40/desktop-trio-gifts.mp4) · [看窗边朋友和小屏同步](https://github.com/LB623/desktop-trio/releases/download/v1.30/desktop-trio-preview.mp4) · [看 1.30 工友小剧场](https://github.com/LB623/desktop-trio/releases/download/v1.30/desktop-trio-workers.mp4) · [接一块小屏](#接一块小屏) · [从源码构建](#从源码构建) · [授权范围](#授权范围)
+[下载 Mac 版](https://github.com/LB623/desktop-trio/releases/latest) · [看 30 秒动作对照](https://github.com/LB623/desktop-trio/releases/download/v2.1/desktop-trio-light.mp4) · [看 36 秒换图演示](https://github.com/LB623/desktop-trio/releases/download/v2.0/desktop-trio-personal.mp4) · [看云朵邮局](https://github.com/LB623/desktop-trio/releases/download/v1.60/desktop-trio-post.mp4) · [看隔天回礼](https://github.com/LB623/desktop-trio/releases/download/v1.40/desktop-trio-gifts.mp4) · [看窗边朋友和小屏同步](https://github.com/LB623/desktop-trio/releases/download/v1.30/desktop-trio-preview.mp4) · [看 1.30 工友小剧场](https://github.com/LB623/desktop-trio/releases/download/v1.30/desktop-trio-workers.mp4) · [接一块小屏](#接一块小屏) · [从源码构建](#从源码构建) · [授权范围](#授权范围)
 
 [![大力、阿溜、老焦和小满与垂耳兔奶糖、小海豹泡泡站在窗台上](docs/cover.png)](https://github.com/LB623/desktop-trio/releases/download/v1.30/desktop-trio-preview.mp4)
 
 ## 第一次见面
 
 适用于 Apple Silicon 和 macOS 13 及以上。在发行页选择 `desktop-trio-版本号-macOS-arm64.zip`，解压后打开「底下那仨」。应用只做了本地签名，未经 Apple 公证，系统可能阻止直接打开。也可以在自己的 Mac 上从源码构建。
+
+2.1 完整 ZIP 为 **109.0 MiB**，解压后的文件合计 159.5 MiB。2.0 的两个数字分别是 789.4 和 917.3 MiB。内置角色、日夜装、拖拽过渡和离线工坊都在。首次使用无需联网补下载素材。已有的个人作品继续用原来的存档。
 
 菜单栏里找「那仨」。桌面版背景透明，窗台、屋顶、手势和字幕只出现在演示里。
 
@@ -24,9 +26,9 @@
 
 ### 只想先试一只
 
-[下载奶糖单角色版](https://github.com/LB623/desktop-trio/releases/download/v1.30/desktop-trio-1.30-bunny-macOS-arm64.zip) · [看 19 秒演示](https://github.com/LB623/desktop-trio/releases/download/v1.30/desktop-trio-bunny.mp4)
+[下载奶糖单角色版](https://github.com/LB623/desktop-trio/releases/download/v2.1/desktop-trio-2.1-bunny-macOS-arm64.zip) · [看 19 秒演示](https://github.com/LB623/desktop-trio/releases/download/v2.1/desktop-trio-bunny.mp4)
 
-解压后打开「底下那仨·奶糖」，在菜单栏找「奶糖」。轻点打招呼，双击看草莓从一边耳朵跳到另一边。半空中把她拎走，刚落地再拎一次。菜单里可以打盹、暂停、放慢、开启鼠标穿透或收工。单角色版可离线玩，单独保存位置和设置，不包含工友、桌面联动和小屏连接。
+2.1 奶糖体验版 ZIP 为 7.73 MiB。解压后打开「底下那仨·奶糖」，在菜单栏找「奶糖」。轻点打招呼，双击看草莓从一边耳朵跳到另一边。半空中把她拎走，刚落地再拎一次。菜单里可以打盹、暂停、放慢、开启鼠标穿透或收工。单角色版可离线玩，单独保存位置和设置，不包含工友、桌面联动和小屏连接。
 
 ### 窗边朋友
 
@@ -94,7 +96,7 @@
 
 ## 从源码构建
 
-需要 Apple Silicon Mac、Python 3.11 和带有 macOS 14.2 或更新 SDK 的 Xcode 或 Command Line Tools。第一次构建建议预留 8 GB 空间。下方命令只取最新版本，省去历史演示视频。角色动画在本机生成，无需下载旧发行包。要看完整提交历史，可去掉 `--depth 1`。
+需要 Apple Silicon Mac、Python 3.11 和带有 macOS 14.2 或更新 SDK 的 Xcode 或 Command Line Tools。构建应用建议预留 14 GiB 空间，离屏影片另计。下方命令只取最新版本，省去历史演示视频。角色动画在本机生成，无需下载旧发行包。要看完整提交历史，可去掉 `--depth 1`。
 
 ```sh
 git clone --depth 1 https://github.com/LB623/desktop-trio.git
@@ -103,7 +105,7 @@ bash Mac/fetch-resources.sh
 bash Mac/Player/build.sh
 ```
 
-第一条脚本在 `Mac/Art/.venv` 内安装绘制依赖，生成中间图集和压缩后的运行素材。第二条生成 `Mac/底下那仨.app`，不会启动应用。修改 Swift 后只需重跑最后一条命令。日常构建优先节省绘制和压缩时间。正式发布会让相同骨架的两套造型共享图集，步骤见[发布与增量更新](Mac/RELEASE.md)。
+第一条脚本在 `Mac/Art/.venv` 内安装绘制依赖，生成中间图集和压缩后的运行素材。第二条生成 `Mac/底下那仨.app`，不会启动应用。修改 Swift 后只需重跑最后一条命令。日常构建优先节省绘制和压缩时间。想生成 2.1 的小体积版本，从干净目录用 `bash Mac/fetch-resources.sh --release` 代替第一条构建命令。首次另取固定版本的 Skia 开发文件和静态库，详见[发布与增量更新](Mac/RELEASE.md)。
 
 在已经生成素材的仓库里，也可以[独立构建一只窗边朋友](Mac/RELEASE.md#单角色体验版)。
 
@@ -112,6 +114,7 @@ bash Mac/Player/build.sh
 ## 看代码和验证
 
 - [Mac/Player](Mac/Player) 包含 AppKit 窗口、SpriteKit 场景、角色状态和桌面信号。可从 [Stage.swift](Mac/Player/Stage.swift) 的单人动作和 [Visits.swift](Mac/Player/Visits.swift) 的多人串门读起。
+- [Mac/Ink](Mac/Ink) 重放内置绘制指令。运行 `bash Mac/Tests/presence.sh` 记录不同人数下的首帧、活动一分钟和离场重返开销。`bash Mac/Tests/still-check.sh` 比对四位独立工友暂停、换装、找人和唤醒的画面与模拟小屏。`bash Mac/Tests/cache-tour.sh` 连跑两轮多人表演，记录每帧画面、点击与小屏摘要。
 - [Mac/Art](Mac/Art) 提供基础角色、道具和互动动作的绘制脚本。试着单独重绘大力喝咖啡的两种结局。
 - 在仓库里构建 Mac 版，解压工坊 ZIP 后执行 `bash Mac/Tests/studio.sh /path/to/样例目录`。目录中要有 `sprig.trio`、`tuque.trio`。测试会在 `Mac/Review/过程/` 生成 1,200 帧 Mac 图像和模拟小屏数据，另需约 3.3 GiB 空间。不会更改个人存档。
 - `bash Mac/Tests/post.sh` 离屏重放 25 秒寄信、回信、拎起和四位伙伴独立活动。另备 1.50 仓库中的 ESP32 源码目录，运行 `bash Mac/Tests/post-check.sh /path/to/1.50/ESP32` 验证旧固件兼容与轮显。
@@ -131,4 +134,4 @@ bash Mac/Player/build.sh
 
 ## 授权范围
 
-程序代码采用 [MIT 许可证](LICENSE)。角色、美术和动画素材保留所有权利。绘制脚本的代码与其中表达的美术内容授权不同，详见[素材使用说明](ARTWORK.md)。
+本项目的程序代码采用 [MIT 许可证](LICENSE)。正式包的 Skia 组件另附上游 `LICENSE_SKIA`。角色、美术和动画素材保留所有权利。绘制脚本的代码与其中表达的美术内容授权不同，详见[素材使用说明](ARTWORK.md)。
