@@ -38,7 +38,8 @@ struct Paused {
         watch(box,240)
         precondition(!stage.wide && known==1)
         print("PASS paused at 14 pt, hide to safe idle, toggle while paused, resume, no hidden crate triggers")
-        let mask=try Data(contentsOf:res.appendingPathComponent("Characters/dali/Skins/classic/hit.bin"))
+        let mask=try HitMap(res.appendingPathComponent("Characters/dali/Skins/classic/hit.bin"),
+                            count:stage.clip.x.count*stage.clip.w*stage.clip.h/8)
         var maskChecks=0
         for i in 0..<720 {
             let p=i<310 ? box : CGPoint(x:400,y:-180)

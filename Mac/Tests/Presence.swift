@@ -23,13 +23,31 @@ import SpriteKit
     @MainActor static func main() async throws {
         let root=URL(fileURLWithPath:CommandLine.arguments[1]), mode=CommandLine.arguments[2]
         let start=now()
-        let cast=try Cast(resources:root), visits=try Visits(resources:root)
+        let device=MTLCreateSystemDefaultDevice()!
+        func checkpoint(_ label:String) {
+            let row="\(label),\(memory()),\(device.currentAllocatedSize)\n"
+            FileHandle.standardError.write(Data(row.utf8))
+        }
+        checkpoint("device")
+        let cast=try Cast(resources:root)
+        checkpoint("cast")
+        let visits=try Visits(resources:root)
         let table=try Theatre(resources:root,cast:cast)
+        checkpoint("table")
         await SKTexture.preload(cast.pages)
+        checkpoint("preload")
         let projector=PocketScene(cast)
         let names=try FriendBook.names(root)
-        var only=["bunny","seal","pair"].contains(mode)
-        let selected=mode=="workers" ? [] : names.filter { names.contains(mode) ? $0==mode:true }
+        var only=names.contains(mode) || mode=="pair"
+        let selected:[String]
+        switch mode {
+        case "workers": selected=[]
+        case "pair","table","six": selected=["bunny","seal"]
+        case "all": selected=names
+        default:
+            require(names.contains(mode),"unknown mode")
+            selected=[mode]
+        }
         let books=try selected.isEmpty ? []:FriendBook.load(root)
         let pets=books.enumerated().map { i,book -> FriendStage in
             let stage=FriendStage(book,left:i%2==1)
@@ -37,25 +55,37 @@ import SpriteKit
             return stage
         }
         var guests=pets.filter { selected.contains($0.book.id) }
+        require(guests.count==selected.count,"guest roster")
+        checkpoint("guests")
         let workers=cast.actors.map { actor in
             Stage(actor:actor,props:cast.props,facingLeft:actor.characterID=="xiaoman",choose:{$0.upperBound})
         }
         let faces=cast.actors.flatMap { $0.skins.compactMap(CrewMember.portrait) }
+#if LEGACY_MENU_TEXTURE
         let thumbnails=books.map { $0.frames.tile($0.clips[.idle]![0][0]).texture.cgImage() }
-        let extras=workers.filter { $0.actor.characterID=="xiaoman" && mode=="six" }
+#else
+        let thumbnails=books.map(\.menuImage)
+#endif
+        let extras=workers.filter { $0.actor.characterID=="xiaoman" && (mode=="six" || mode=="all") }
         defer { withExtendedLifetime((workers,faces,visits,thumbnails,table,pets)) {} }
-        let device=MTLCreateSystemDefaultDevice()!,queue=device.makeCommandQueue()!
+        checkpoint("workers")
+        let queue=device.makeCommandQueue()!
         var crew=only ? []:[Surface(table,device)]+extras.map { Surface($0,device) }
         var views=[Surface]()
         func invite() {
-            for pet in guests { pet.enter(phase:pet.facingLeft ? 79:0) }
-            views=guests.map { Surface($0,device) }
+            // Model one entry event. A command-line driver has no AppKit
+            // event loop to drain autoreleased textures between visits.
+            autoreleasepool {
+                for pet in guests { pet.enter(phase:pet.facingLeft ? 79:0) }
+                views=guests.map { Surface($0,device) }
+            }
         }
         func leave() {
             for pet in guests { pet.leave() }
             views.removeAll()
         }
         invite()
+        checkpoint("surfaces")
         var expected=(only ? 0:3)+extras.count+guests.count
         let maxima=(crew+views).map { $0.texture.width*$0.texture.height*4 }
         var raw=Data(count:maxima.max()!)
@@ -63,6 +93,7 @@ import SpriteKit
         print("event,frame,actors,ms,resident,footprint")
         func mark(_ code:String,_ ms:Double,_ count:Int) {
             print("\(code),\(tick),\(count),\(ms),\(memory())")
+            checkpoint(code)
         }
         func step(_ label:String="") {
             autoreleasepool {
@@ -85,7 +116,7 @@ import SpriteKit
                 }
                 if label=="drop" { for pet in guests { pet.release() } }
                 let snapshot=projector.snapshot(table:only ? nil:table,solos:extras,friends:guests)
-                require(!snapshot.hidden && snapshot.actors.count==expected,"missing actor in projection")
+                require(!snapshot.hidden && snapshot.actors.count==min(Pocket.capacity,expected),"missing actor in projection")
                 let cmd=queue.makeCommandBuffer()!
                 for s in surfaces { s.draw(cmd) }
                 cmd.commit()
@@ -111,12 +142,16 @@ import SpriteKit
         for n in 0...3600 {
             step(events[n] ?? "")
         }
+        let window=elapsed.sorted()
+        print("activeP95,3600,\(expected),\(window[window.count*95/100])")
         if !guests.isEmpty {
             if mode=="bunny" {
                 let seal=pets.first { $0.book.id=="seal" }!
-                seal.enter(phase:79)
-                guests.append(seal)
-                views.append(Surface(seal,device))
+                autoreleasepool {
+                    seal.enter(phase:79)
+                    guests.append(seal)
+                    views.append(Surface(seal,device))
+                }
                 expected+=1
                 step("addSeal")
                 for _ in 0..<60 { step() }
@@ -149,6 +184,12 @@ import SpriteKit
             for _ in 0..<1800 { step() }
             mark("idle30",0,expected)
         }
+        var burst=0, longest=0
+        for milliseconds in elapsed {
+            burst=milliseconds>1000/60 ? burst+1:0
+            longest=max(longest,burst)
+        }
+        print("longestOverBudget,\(longest)")
         elapsed.sort()
         mark("p95",elapsed[elapsed.count*95/100],expected)
         mark("max",elapsed.last!,expected)

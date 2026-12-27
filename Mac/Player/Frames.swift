@@ -1,5 +1,6 @@
 import SpriteKit
 import Compression
+import zlib
 
 // A compressed page covers neighbouring poses, never a whole costume.
 // Legacy banks stay readable so artists can preview an individual raw render.
@@ -38,29 +39,113 @@ final class Frames {
     private let neighbors:Neighbors?
     private let lane:Int
     private let shortCodes:Bool
+    private let drawings:Bool
+    private typealias Replay = @convention(c) (UnsafeRawPointer,Int,UInt32,Int32,Int32,UnsafeMutableRawPointer)->Bool
+    // The application only loads its own signed framework. CLI checks use
+    // the local build, or explicitly point to the release under comparison.
+    private static let replay:Replay? = {
+        let library:URL
+#if TRIO_APPLICATION
+        guard let frameworks=Bundle.main.privateFrameworksURL else { return nil }
+        library=frameworks.appendingPathComponent("libTrioInk.dylib")
+#else
+        if let file=ProcessInfo.processInfo.environment["TRIO_INK_LIBRARY"] {
+            library=URL(fileURLWithPath:file)
+        } else if FileManager.default.fileExists(atPath:"底下那仨.app/Contents/Frameworks/libTrioInk.dylib") {
+            library=URL(fileURLWithPath:"底下那仨.app/Contents/Frameworks/libTrioInk.dylib")
+        } else {
+            library=URL(fileURLWithPath:"Player",isDirectory:true).resolvingSymlinksInPath()
+                .deletingLastPathComponent()
+                .appendingPathComponent(".build/Ink/libTrioInk.dylib")
+        }
+#endif
+        guard let handle=dlopen(library.path,RTLD_NOW|RTLD_LOCAL),
+              let render=dlsym(handle,"TrioReplay") else { return nil }
+        return unsafeBitCast(render,to:Replay.self)
+    }()
     // Budget the recently used animations together. Keeping a separate
     // 10 MiB allowance for every past scene retains entire costume changes.
     private typealias Tiles=NSCache<NSNumber,Tile>
     private static let recent:NSCache<NSObject,Tiles> = {
         let store=NSCache<NSObject,Tiles>()
-        store.countLimit=14
+        store.countLimit=12
         return store
     }()
     private let bankKey=NSObject()
 
+    // Only immutable bank bytes and the locked page cache are read by
+    // painters. Each pending layer is identified independently. Interrupted
+    // gestures still request the exact tile for the current beat.
+    private final class Layer {
+        let id:Int
+        private let mutex=NSLock()
+        private var pixels:Data?
+        init(_ id:Int) { self.id=id }
+        func resolve(_ bank:Frames)->Data? {
+            mutex.lock()
+            defer { mutex.unlock() }
+            if pixels==nil { pixels=bank.pixels(id) }
+            return pixels
+        }
+    }
+    private final class Preparation {
+        let layers:[Layer]
+        init(_ layers:[Layer]) { self.layers=layers }
+    }
+    private static let painters:OperationQueue = {
+        let queue=OperationQueue()
+        queue.name="workmates.ink"
+        queue.qualityOfService = .userInitiated
+        queue.maxConcurrentOperationCount=4
+        return queue
+    }()
+    private static let prepared:NSCache<NSObject,Preparation> = {
+        let queue=NSCache<NSObject,Preparation>()
+        queue.totalCostLimit=2*1024*1024
+        queue.countLimit=12
+        return queue
+    }()
+    func prepare(_ ids:[Int]) {
+        guard drawings,!ids.isEmpty else { return }
+        let cached=Self.recent.object(forKey:bankKey)
+        let previous=Self.prepared.object(forKey:bankKey)
+        var cost=0,layers=[Layer]()
+        for id in ids where cached?.object(forKey:NSNumber(value:id))==nil {
+            let block=index[id], size=4*block.width*block.height
+            if cost+size>512*1024 { continue }
+            cost+=size
+            layers.append(previous?.layers.first(where:{ $0.id==id }) ?? Layer(id))
+        }
+        if layers.isEmpty || layers.elementsEqual(previous?.layers ?? [],by:{ $0 === $1 }) { return }
+        let job=Preparation(layers)
+        Self.prepared.setObject(job,forKey:bankKey,cost:cost)
+        Self.painters.addOperation { [weak self, weak job] in
+            guard let self,let job else { return }
+            for layer in job.layers { _=layer.resolve(self) }
+        }
+    }
+    private func preparedPixels(_ id:Int)->Data? {
+        if drawings,let job=Self.prepared.object(forKey:bankKey),
+           let layer=job.layers.first(where:{ $0.id==id }) { return layer.resolve(self) }
+        return pixels(id)
+    }
+
     private func textures()->Tiles {
         if let tiles=Self.recent.object(forKey:bankKey) { return tiles }
         let tiles=Tiles()
-        tiles.totalCostLimit=2*1024*1024
+        // A standing worker uses 256×204×4 bytes. Three complete poses
+        // fit, with room for the masks of smaller foreground layers.
+        tiles.totalCostLimit=768*1024
         Self.recent.setObject(tiles,forKey:bankKey)
         return tiles
     }
 
     func discardTextures() {
         Self.recent.removeObject(forKey:bankKey)
+        Self.prepared.removeObject(forKey:bankKey)
         lastDrawn = -1
     }
-    deinit { Self.recent.removeObject(forKey:bankKey) }
+    deinit { discardTextures() }
     private let layered:Bool
     // The active layer pins only one bit per texel. A contact glint can
     // query hundreds of points even after both caches have been evicted.
@@ -112,14 +197,32 @@ final class Frames {
         defer { pageLock.unlock() }
         // A prefetch and the foreground may finish the same page together.
         if decoded.contains(where:{ $0.key==key }) { return }
-        if decoded.count==16 { decoded.removeFirst() }
+        // Keep a whole prefetched page, even for large paired motion
+        // banks. Do not let a run of those pages pin 32 MiB afterwards.
+        var bytes=data.count
+        for item in decoded { bytes+=item.data.count }
+        while decoded.count>=12 || bytes>7*1024*1024 {
+            bytes-=decoded.removeFirst().data.count
+        }
         decoded.append((key,data))
     }
     private static let ahead=DispatchQueue(label:"workmates.poses",qos:.userInitiated)
     private let pageKeys:[NSObject]
     private let sequential:Bool
     private var lastDrawn = -1
-    let order:[Int]
+    // Layered poses already use their tile ID. Only a standalone actor
+    // has a frame-to-tile map; don't allocate an identity array per book.
+    struct Order:RandomAccessCollection,Equatable {
+        let startIndex=0
+        let endIndex:Int
+        private let mapping:[Int]?
+        init(count:Int,mapping:[Int]?=nil) {
+            endIndex=count
+            self.mapping=mapping
+        }
+        subscript(_ position:Int)->Int { mapping?[position] ?? position }
+    }
+    let order:Order
 
     // Costume pairs share compressed pages, never file paths from JSON.
     // Resolve just the supported siblings while retaining each skin's palette.
@@ -327,6 +430,8 @@ final class Frames {
         let header=folder.appendingPathComponent("pages.json")
         let sheet=FileManager.default.fileExists(atPath:header.path)
             ? try decoder.decode(Sheet.self,from:Data(contentsOf:header)):nil
+        drawings=sheet?.version==7
+        if drawings && Self.replay==nil { throw CocoaError(.fileReadUnknown) }
         shortCodes=sheet?.version==6
         if shortCodes && (folder.lastPathComponent != "Pickup" || sheet?.lane==nil) {
             throw CocoaError(.fileReadCorruptFile)
@@ -371,7 +476,7 @@ final class Frames {
                   (sheet.version==1 && sheet.palette.count==255 && sheet.lane==nil) ||
                   (sheet.version==2 && sheet.palette.count==2294 && sheet.lane==nil) ||
                   (sheet.version==3 && sheet.palette.count==8414 && (sheet.lane==0 || sheet.lane==1)) ||
-                  ((4...6).contains(sheet.version) && sheet.palette.isEmpty && (lane==0 || lane==1)),
+                  ((4...7).contains(sheet.version) && sheet.palette.isEmpty && (lane==0 || lane==1)),
                   sheet.palette.allSatisfy({ (0..<32768).contains($0) }),
                   sheet.pages.enumerated().allSatisfy({ i,p in
                       let bound=i<prefix ? opening.count:length
@@ -379,7 +484,7 @@ final class Frames {
                       p[0]<=bound-p[1] && (1...2_097_152).contains(p[2])
                   }) else { throw CocoaError(.fileReadCorruptFile) }
             sheets=sheet.pages
-            neighbors=sheet.version>=4 ? try Neighbors.load(source,paired:sheet.lane != nil):nil
+            neighbors=(4...6).contains(sheet.version) ? try Neighbors.load(source,paired:sheet.lane != nil):nil
             if sheet.version>=4 {
                 palette=[]
             } else if sheet.version>=2 {
@@ -392,13 +497,15 @@ final class Frames {
             palette=[]
             neighbors=nil
         }
-        let short=shortCodes
+        let short=shortCodes,vector=drawings
         let headerSize=short ? 13:((sheet?.version ?? 0)>=4 ? 9:1)
         guard !blocks.isEmpty,blocks.allSatisfy({ b in
             guard b.page>=0,b.offset>=0,(1...640).contains(b.width),(1...420).contains(b.height) else { return false }
             let n=b.width*b.height
             if !sheets.isEmpty {
-                return sheets.indices.contains(b.page) && b.offset<=sheets[b.page][2]-headerSize-(short ? (n+3)/4:n)
+                guard sheets.indices.contains(b.page) else { return false }
+                let minimum=vector ? 20:headerSize+(short ? (n+3)/4:n)
+                return b.offset<=sheets[b.page][2]-minimum
             }
             return b.offset>0 && b.offset<=length && b.page<=length-b.offset-(count == nil ? (n+7)/8 : 0)
         }) else { throw CocoaError(.fileReadCorruptFile) }
@@ -415,12 +522,18 @@ final class Frames {
             let mapping=try decoder.decode([Int].self,from:Data(contentsOf:folder.appendingPathComponent("order.json")))
             guard mapping.count==count, mapping.allSatisfy({ blocks.indices.contains($0) }),
                   blocks.allSatisfy({$0.width==256 && $0.height==204}) else { throw CocoaError(.fileReadCorruptFile) }
-            order=mapping
-        } else { order=Array(blocks.indices) }
+            order=Order(count:count,mapping:mapping)
+        } else { order=Order(count:blocks.count) }
     }
 
     private func expand(_ input:Data,_ offset:Int,_ length:Int,_ size:Int,_ algorithm:compression_algorithm)->Data? {
-        var data=Data(count:size)
+        // Return large pages to the OS immediately on eviction. Repeated
+        // costume changes otherwise leave large, differently sized holes
+        // in the allocator even when the decoded-page cache is empty.
+        var data:Data
+        if size>=128*1024,let p=mmap(nil,size,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANON,-1,0),p != MAP_FAILED {
+            data=Data(bytesNoCopy:p,count:size,deallocator:.unmap)
+        } else { data=Data(count:size) }
         let produced=data.withUnsafeMutableBytes { out in
             input.withUnsafeBytes { src in
                 compression_decode_buffer(out.baseAddress!.assumingMemoryBound(to:UInt8.self),size,
@@ -507,6 +620,17 @@ final class Frames {
         let b=index[id],n=b.width*b.height
         if pages.isEmpty { return expand(bytes,b.page,b.offset,n*4,COMPRESSION_ZLIB) }
         guard let page=load(b.page) else { return nil }
+        if drawings,let paint=Self.replay {
+            var rgba=Data(count:4*n)
+            let key=UInt32(id)|(UInt32(lane)<<31)
+            let valid=page.withUnsafeBytes { src in
+                rgba.withUnsafeMutableBytes { dst in
+                    paint(src.baseAddress!+b.offset,page.count-b.offset,key,
+                          Int32(b.width),Int32(b.height),dst.baseAddress!)
+                }
+            }
+            return valid ? rgba:nil
+        }
         if let neighbors { return neighbors.decode(page,b.offset,b.width,b.height,lane,short:shortCodes) }
         let start=b.offset+1
         if page[b.offset]==0 {
@@ -546,8 +670,31 @@ final class Frames {
 
     subscript(_ n:Int) -> SKTexture { tile(order[n]).texture }
 
+    func prepareFrame(_ n:Int) {
+        if drawings,order.indices.contains(n) { prepare([order[n]]) }
+    }
+
     func fits(_ id:Int,width:Int,height:Int)->Bool {
         index.indices.contains(id) && index[id].width<=width && index[id].height<=height
+    }
+
+    private func image(_ pixels:Data,_ w:Int,_ h:Int)->CGImage? {
+        guard let provider=CGDataProvider(data:pixels as CFData) else { return nil }
+        return CGImage(width:w,height:h,bitsPerComponent:8,bitsPerPixel:32,bytesPerRow:w*4,
+                       space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGBitmapInfo(rawValue:CGImageAlphaInfo.last.rawValue),
+                       provider:provider,decode:nil,shouldInterpolate:false,intent:.defaultIntent)
+    }
+
+    // A menu item needs a CGImage only. Match the premultiplied, interpolated
+    // image returned by SpriteKit without a texture upload or a page prefetch.
+    func menuImage(_ id:Int)->CGImage? {
+        let b=index[id], w=b.width, h=b.height
+        guard let data=pixels(id),let source=image(data,w,h),
+              let context=CGContext(data:nil,width:w,height:h,bitsPerComponent:8,bytesPerRow:w*4,
+                  space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        context.draw(source,in:CGRect(x:0,y:0,width:w,height:h))
+        return context.makeImage()
     }
 
     func tile(_ id:Int) -> Tile {
@@ -563,15 +710,58 @@ final class Frames {
                 Self.ahead.async { [weak self] in _=self?.load(next) }
             }
         }
-        guard let pixels=pixels(id),let provider=CGDataProvider(data:pixels as CFData),
-              let image=CGImage(width:w,height:h,bitsPerComponent:8,bitsPerPixel:32,bytesPerRow:w*4,
-                    space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGBitmapInfo(rawValue:CGImageAlphaInfo.last.rawValue),
-                    provider:provider,decode:nil,shouldInterpolate:false,intent:.defaultIntent)
+        guard let pixels=preparedPixels(id),let image=image(pixels,w,h)
         else { return Tile(SKTexture(),nil) }
         let t=SKTexture(cgImage:image)
         t.filteringMode = .nearest
         let item=Tile(t,layered ? Mask(pixels,w,h) : nil)
         cache.setObject(item,forKey:key,cost:size+(layered ? (w*h+7)/8 : 0))
         return item
+    }
+}
+
+// Each 256-bit scan line is either at its original offset (legacy masks)
+// or addressed by a 16-bit row number. Neither path expands an entire
+// costume, retains mutable state, or needs to decode the pose to test a hit.
+struct HitMap:RandomAccessCollection {
+    let startIndex=0
+    let endIndex:Int
+    private let data:Data
+    private let dictionary:Int
+
+    init(_ file:URL,count:Int) throws {
+        let bytes=try Data(contentsOf:file,options:.alwaysMapped)
+        guard count>0,count%(256*204/8)==0 else { throw CocoaError(.fileReadCorruptFile) }
+        data=bytes
+        endIndex=count
+        if bytes.count==count {
+            dictionary=0
+            return
+        }
+        let offset=16+(count/32)*2
+        guard bytes.count<count,bytes.count>=offset,bytes.starts(with:"HIT1".utf8) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        try bytes.withUnsafeBytes { raw in
+            func field(_ i:Int)->UInt32 { UInt32(littleEndian:raw.loadUnaligned(fromByteOffset:i,as:UInt32.self)) }
+            let n=Int(field(8))
+            guard Int(field(4))==count,(1...65536).contains(n),offset+32*n==bytes.count,
+                  crc32(0,raw.bindMemory(to:UInt8.self).baseAddress!+16,UInt32(bytes.count-16))==field(12)
+            else { throw CocoaError(.fileReadCorruptFile) }
+            for i in stride(from:16,to:offset,by:2) {
+                let id=UInt16(littleEndian:raw.loadUnaligned(fromByteOffset:i,as:UInt16.self))
+                guard Int(id)<n else { throw CocoaError(.fileReadCorruptFile) }
+            }
+        }
+        dictionary=offset
+    }
+
+    subscript(_ i:Int)->UInt8 {
+        precondition(i>=0 && i<endIndex)
+        if dictionary==0 { return data[i] }
+        return data.withUnsafeBytes { raw in
+            let id=UInt16(littleEndian:raw.loadUnaligned(fromByteOffset:16+(i/32)*2,as:UInt16.self))
+            return raw[dictionary+Int(id)*32+(i%32)]
+        }
     }
 }

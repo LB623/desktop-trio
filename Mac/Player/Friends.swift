@@ -25,6 +25,12 @@ struct FriendBook {
     let clips:[FriendMove:[[Int]]]
     let lifts:[FriendMove:[[[Int]]]]
 
+    var menuImage:CGImage {
+        let id=clips[.idle]![0][0]
+        if let image=(frames as? Frames)?.menuImage(id) { return image }
+        return frames.tile(id).texture.cgImage()
+    }
+
     init(_ file:Personal.File,atlas:PersonalTiles) {
         id=file.id
         name=file.name
@@ -232,7 +238,9 @@ final class FriendStage:SKScene {
         resetClock()
         begin(sleeping ? .sleep:.idle)
         sample=phase%count
-        draw()
+        // A visitor can be dismissed in the same event that invited it.
+        // Drain temporary texture-cache references before returning.
+        autoreleasepool { draw() }
     }
     func leave() {
         active=false
@@ -268,6 +276,7 @@ final class FriendStage:SKScene {
             current=picture
             displayed=p[0]
         }
+        if sample+1<count,let bank=book.frames as? Frames { bank.prepare([track[sample+1][0]]) }
         body.position=CGPoint(x:p[1]-80,y:204-p[2])
         shadow.isHidden=p[5]==0
         shadow.alpha=CGFloat(p[5])/255

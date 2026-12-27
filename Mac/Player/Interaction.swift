@@ -134,8 +134,7 @@ struct Interaction {
     private var sample: Int {
         switch motion {
         case .home:
-            let breath = 0.78*sin(time*2.43) + 0.21*sin(time*3.59)
-            return 12 + Int((12*breath*min(1,step/20)).rounded())
+            return Self.breath(time,step)
         case .nap: return Int(sleepDepth.rounded())
         case .swing: return Int(((swing+1)*0.5*Double(length-1)).rounded())
         case .hold: return 10 + Int((9*sin(2.78*step/60)).rounded())
@@ -143,7 +142,24 @@ struct Interaction {
         default: return min(Int(step),length-1)
         }
     }
+    private static func breath(_ time:Double,_ step:Double)->Int {
+        let wave=0.78*sin(time*2.43) + 0.21*sin(time*3.59)
+        return 12 + Int((12*wave*min(1,step/20)).rounded())
+    }
     var index: Int { clips[motion.rawValue]![0] + sample }
+
+    // Sample continuous tracks without advancing state, choosing a new
+    // behaviour, waking a worker or touching the live pointer.
+    var nextPose:Int {
+        let start=clips[motion.rawValue]![0], dt=slow ? 0.5:1
+        switch motion {
+        case .home: return start+Self.breath(time+dt/60,step+dt)
+        case .nap:
+            let depth=wakeFrom.map { rising(from:$0,at:wakeStep+dt).depth } ?? Self.nod(step+dt)
+            return start+Int(depth.rounded())
+        default: return start+min(length-1,sample+1)
+        }
+    }
     var canCall: Bool { !turning && boxEnabled && (atHome || motion == .back || motion == .release) }
     var called: Bool { summoned }
 
@@ -366,12 +382,14 @@ struct Interaction {
             + (3.6*sin(u*0.046)+1.2*sin(u*0.067))*rise((frame-115)/39)
     }
 
+    private func rising(from depth:Double,at frame:Double)->(depth:Double,duration:Double) {
+        let duration = dragging ? 7 : startled ? 9+depth*0.113 : 10+depth*0.51
+        let v=min(1,max(0,frame/duration))
+        return (depth*(1-v*v*(3-2*v)),duration)
+    }
+
     private mutating func nap(_ frames: Double) {
         // Drift off, catch the first nod, then sink a little deeper with each breath.
-        func ease(_ x: Double) -> Double {
-            let v=min(1,max(0,x))
-            return v*v*(3-2*v)
-        }
         let notice=wantsBox || dragging || turning || relocating
         if wakeFrom == nil && notice {
             wakeFrom=sleepDepth
@@ -379,9 +397,9 @@ struct Interaction {
         }
         if let depth=wakeFrom {
             wakeStep+=frames
-            let duration = dragging ? 7 : startled ? 9+depth*0.113 : 10+depth*0.51
-            sleepDepth=depth*(1-ease(wakeStep/duration))
-            if wakeStep >= duration {
+            let rise=rising(from:depth,at:wakeStep)
+            sleepDepth=rise.depth
+            if wakeStep >= rise.duration {
                 if startled && !dragging { enter(.wake) }
                 else { respond() }
             }

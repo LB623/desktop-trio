@@ -120,6 +120,7 @@ private final class Player: NSObject {
 
     private func present() {
         let view = SKView(frame: CGRect(origin: .zero, size: stageSize))
+        view.delegate=stage
         view.allowsTransparency = true
         view.preferredFramesPerSecond=stage.displayRate
         view.disableDepthStencilBuffer = true
@@ -197,6 +198,7 @@ private final class Player: NSObject {
 
     func screenChanged() {
         guard active else { return }
+        stage.refreshStill()
         release(cancel:true)
         updateDirection()
         positionStage()

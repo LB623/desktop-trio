@@ -45,17 +45,45 @@ struct Clip: Decodable {
 // The first two points are boot anchors and the last two are palms. The handle
 // is fixed in stage coordinates. A new rig must still reach it on every lift.
 final class Atlas {
+    // Four fixed joints per pose. Keep full precision while avoiding an
+    // array allocation for each boot and palm of every off-stage outfit.
+    struct Joints:Decodable,Equatable {
+        private let first,second,third,fourth:SIMD2<Double>
+        init(from decoder:Decoder) throws {
+            var pose=try decoder.unkeyedContainer()
+            func joint() throws ->SIMD2<Double> {
+                var pair=try pose.nestedUnkeyedContainer()
+                let x=try pair.decode(Double.self), y=try pair.decode(Double.self)
+                guard pair.isAtEnd,(0...612).contains(x),(0...204).contains(y) else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+                return SIMD2(x,y)
+            }
+            first=try joint()
+            second=try joint()
+            third=try joint()
+            fourth=try joint()
+            guard pose.isAtEnd else { throw CocoaError(.fileReadCorruptFile) }
+        }
+        subscript(_ i:Int)->SIMD2<Double> {
+            switch i {
+            case 0:return first
+            case 1:return second
+            case 2:return third
+            case 3:return fourth
+            default:preconditionFailure("Invalid anchor")
+            }
+        }
+    }
     let clip: Clip
-    let anchors: [[[Double]]]
-    let masks: Data
+    let anchors: [Joints]
+    let masks: HitMap
     let frames: Frames
 
-    init(_ folder: URL) throws {
+    init(_ folder: URL, matching other: Atlas? = nil) throws {
         let c: Clip=try read(folder.appendingPathComponent("scene.json"))
-        let joints: [[[Double]]]=try read(folder.appendingPathComponent("anchors.json"))
-        guard c.valid, joints.count==c.x.count, joints.allSatisfy({ pose in
-            pose.count==4 && pose.allSatisfy { $0.count==2 && (0...612).contains($0[0]) && (0...204).contains($0[1]) }
-        }) else { throw CocoaError(.fileReadCorruptFile) }
+        let joints: [Joints]=try read(folder.appendingPathComponent("anchors.json"))
+        guard c.valid, joints.count==c.x.count else { throw CocoaError(.fileReadCorruptFile) }
         for action in [Motion.hold,.ready,.lift] {
             let range=c.clips[action.rawValue]!
             for step in 0..<range[1] {
@@ -66,10 +94,10 @@ final class Atlas {
                 else { throw CocoaError(.fileReadCorruptFile) }
             }
         }
-        masks=try Data(contentsOf:folder.appendingPathComponent("hit.bin"),options:.mappedIfSafe)
-        guard masks.count*8 == c.w*c.h*c.x.count else { throw CocoaError(.fileReadCorruptFile) }
+        masks=try HitMap(folder.appendingPathComponent("hit.bin"),count:c.w*c.h/8*c.x.count)
         clip=c
-        anchors=joints
+        if let other,other.anchors==joints { anchors=other.anchors }
+        else { anchors=joints }
         frames=try Frames(folder,count:c.x.count)
     }
 
@@ -180,7 +208,7 @@ struct Cast {
                     .appendingPathComponent("Skins").appendingPathComponent(look.skinID)
                 do {
                     let atlas=try stage.lock.withLock {
-                        let atlas=try stage.atlases[url] ?? Atlas(url)
+                        let atlas=try stage.atlases[url] ?? Atlas(url,matching:skins.first?.atlas)
                         guard (behavior.firstChoices+behavior.habits+behavior.touches).allSatisfy({
                             atlas.clip.clips[$0.rawValue] != nil
                         }) else { throw CocoaError(.fileReadCorruptFile) }
@@ -230,6 +258,9 @@ struct Cast {
             return try package.get()
         }
         props=try Props(resources.appendingPathComponent("Props"))
-        pages=stage.atlases.values.map { $0.frames[12] }+props.pages
+        // Stage requests the actual initial pose of the selected outfit.
+        // Preloading a fixed pose from all other skins would also prefetch
+        // their next pages and pin textures for actors who never appear.
+        pages=props.pages
     }
 }

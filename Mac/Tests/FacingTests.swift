@@ -73,9 +73,9 @@ struct FacingTests {
         print("PASS",corners,"corner round trips, forced facing and ±18 pt auto hysteresis")
     }
 
-    // Iterate physical Retina texel centers. The oracle reads the original, unmirrored
-    // 1-bit tile directly, independent of the production hit-test transform.
-    private static func checkMask(_ stage: Stage, _ mask: Data) {
+    // Iterate physical Retina texel centers against the unmirrored 1-bit
+    // tile. BankChecks verifies every underlying byte against the master.
+    private static func checkMask(_ stage: Stage, _ mask: HitMap) {
         let left = stage.state.facingLeft
         let frame = stage.state.index
         let origin = Int(stage.clip.x[frame])
@@ -98,8 +98,9 @@ struct FacingTests {
 
     static func run(_ res: URL) throws {
         placement()
-        let mask = try Data(contentsOf:res.appendingPathComponent("Characters/dali/Skins/classic/hit.bin"))
         let stage = try Stage(resources:res,showBox:true,facingLeft:true,choose:{ $0.upperBound })
+        let mask = try HitMap(res.appendingPathComponent("Characters/dali/Skins/classic/hit.bin"),
+                              count:stage.clip.x.count*stage.clip.w*stage.clip.h/8)
         let away = CGPoint(x:100,y:-250)
         var point = away
         var now = 10.0

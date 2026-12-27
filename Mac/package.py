@@ -27,7 +27,8 @@ def package(app=None):
             if not source.is_file() or source.name == '.DS_Store':
                 continue
             info = zipfile.ZipInfo(source.relative_to(app.parent).as_posix())
-            info.external_attr = (0o100755 if source == binary else 0o100644) << 16
+            framework = source.parent == app/'Contents/Frameworks' and source.suffix == '.dylib'
+            info.external_attr = (0o100755 if source == binary or framework else 0o100644) << 16
             # Sprite pages already use Brotli. Running DEFLATE over them
             # again wastes time on almost the entire archive.
             if source.name != 'poses.bin':

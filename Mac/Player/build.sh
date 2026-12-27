@@ -12,7 +12,7 @@ ready() {
     # the secondary lane can have an empty poses.bin placeholder.
     local header="${1%/*}/pages.json"
     [[ "$1" == */poses.bin && -f "$1" && -s "$header" ]] &&
-        [[ "$(plutil -extract version raw -o - "$header")" == [3456] &&
+        [[ "$(plutil -extract version raw -o - "$header")" == [34567] &&
            "$(plutil -extract lane raw -o - "$header")" == 1 ]]
 }
 
@@ -63,13 +63,28 @@ if ! test -s "$assets/AppIcon.icns"; then
     exit 1
 fi
 mkdir -p "$contents/MacOS" "$contents/Resources"
-xcrun swiftc -parse-as-library -swift-version 5 -O -target "$(uname -m)-apple-macos13.0" \
+# A new or substituted character may be the only bank that needs replay.
+uses_ink=false
+while IFS= read -r -d '' header; do
+    if [[ "$(plutil -extract version raw -o - "$header")" == 7 ]]; then
+        uses_ink=true
+        break
+    fi
+done < <(find "$assets" -name pages.json -print0)
+if [[ "$uses_ink" == true ]]; then
+    ink="$src/../.build/Ink"
+    mkdir -p "$contents/Frameworks"
+    cp "$ink/libTrioInk.dylib" "$contents/Frameworks/"
+    cp "$ink/LICENSE_SKIA" "$contents/Resources/"
+    codesign --verify --strict "$contents/Frameworks/libTrioInk.dylib"
+fi
+xcrun swiftc -D TRIO_APPLICATION -parse-as-library -swift-version 5 -O -target "$(uname -m)-apple-macos13.0" \
     "$src"/*.swift "$src"/../Pocket/*.swift -o "$contents/MacOS/VisitLive"
-rsync -a --exclude='.packed' --exclude='.DS_Store' --exclude='*/Skins/*/*.png' "$assets/" "$contents/Resources/"
+rsync -a --exclude='pictures.bin' --exclude='pictures.json' --exclude='.packed' --exclude='.DS_Store' --exclude='*/Skins/*/*.png' "$assets/" "$contents/Resources/"
 cp "$src/../../LICENSE" "$src/../../ARTWORK.md" "$contents/Resources/"
 cp "$src/../Studio/Studio.html" "$contents/Resources/"
 cp "$src/Info.plist" "$contents/"
 plutil -lint "$contents/Info.plist"
 codesign --force --sign - "$app"
-codesign --verify --strict "$app"
+codesign --verify --deep --strict "$app"
 echo "$app"

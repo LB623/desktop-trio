@@ -18,6 +18,9 @@ echo "$out"
 if [[ $# == 0 ]]; then player="$PWD/Player"; app="$PWD/底下那仨.app"; fi
 export TMPDIR="${out#"$PWD"/}/" CLANG_MODULE_CACHE_PATH="$out/modules" SWIFT_MODULECACHE_PATH="$out/swift-cache"
 codesign --verify --strict --deep "$app"
+if [[ -s "$app/Contents/Frameworks/libTrioInk.dylib" ]]; then
+    export TRIO_INK_LIBRARY="$app/Contents/Frameworks/libTrioInk.dylib"
+fi
 src=()
 for file in "$player"/*.swift; do
     case "$file" in

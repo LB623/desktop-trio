@@ -6,7 +6,7 @@ private let canvasSize = CGSize(width:2*Placement.panelSize.width,height:2*Place
 
 
 // All sprite positions are in 2× asset pixels. The view maps them to desktop points.
-final class Stage: SKScene {
+final class Stage: SKScene, SKViewDelegate {
     let actor: ActorPackage
     private(set) var skin: Skin
     private(set) var waiting: Skin?
@@ -90,6 +90,7 @@ final class Stage: SKScene {
     }
     func stopLight() {
         guard let light=palm else { return }
+        refreshStill()
         state.expectingPartner=false
         state.paperSight=nil
         state.face(left:light.left)
@@ -260,6 +261,7 @@ final class Stage: SKScene {
     }
 
     private func presentPose() {
+        refreshStill()
         if let next=waiting,!toy.recovering {
             let released=state.motion == .back || state.motion == .home || state.motion == .thumb
             if !requiresRelease || (released && state.liftPixels==0 && !state.grabbed && !state.dragging) {
@@ -281,6 +283,10 @@ final class Stage: SKScene {
             worker.texture=skin.atlas.frames[index]
             worker.position.x=clip.x[index]
             displayed=index
+        }
+        if !worker.isHidden && !playbackPaused {
+            let next=state.nextPose
+            if next != index { skin.atlas.frames.prepareFrame(next) }
         }
         for (i,iris) in pupils.enumerated() {
             iris.isHidden = worker.isHidden || index >= clip.eyes.count
@@ -545,6 +551,15 @@ final class Stage: SKScene {
 
     private(set) var playbackPaused = false
 
+    // Leave the existing cadence in place for control changes. A paused
+    // worker can keep its last drawable until there is something new to show.
+    private var pendingStill=false
+    func refreshStill() { if playbackPaused { pendingStill=true } }
+    var needsFrame:Bool { !playbackPaused || pendingStill || locator.target != nil }
+    func view(_ view:SKView,shouldRenderAtTime time:TimeInterval)->Bool {
+        needsFrame
+    }
+
     func resetForRest() {
         stopLight()
         dismissLocator()
@@ -578,6 +593,7 @@ final class Stage: SKScene {
         if paused { clearContact();clearSparks() }
         dream.isPaused=paused
         self.playbackPaused = paused
+        pendingStill=paused
         view?.preferredFramesPerSecond=displayRate
     }
 
@@ -589,10 +605,12 @@ final class Stage: SKScene {
     func dismissLocator() {
         guard locator.target != nil else { return }
         locator.clear()
+        refreshStill()
         if playbackPaused { view?.preferredFramesPerSecond=displayRate }
     }
 
     override func update(_ currentTime: TimeInterval) {
+        pendingStill=false
         defer {
             if locator.target != nil {
                 let x:CGFloat=state.sleeping ? (state.facingLeft ? 43 : -43):0

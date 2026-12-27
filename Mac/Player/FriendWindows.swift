@@ -38,7 +38,7 @@ private final class FriendPanel:NSPanel {
         scene.ambient = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         scene.slow=prefs.bool(forKey:"Friends.slow."+book.id)
         scene.pointerEnabled = !prefs.bool(forKey:"Friends.pass."+book.id)
-        let cg=book.frames.tile(book.clips[.idle]![0][0]).texture.cgImage()
+        let cg=book.menuImage
         let factor=24/CGFloat(max(cg.width,cg.height))
         portrait=NSImage(cgImage:cg,size:NSSize(width:CGFloat(cg.width)*factor,height:CGFloat(cg.height)*factor))
         super.init(frame:CGRect(x:0,y:0,width:80,height:102))

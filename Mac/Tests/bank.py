@@ -1,5 +1,7 @@
 """Independent reader for the build-time RGBA and compact release formats."""
+import ctypes
 import json
+import os
 import struct
 import sys
 import zlib
@@ -125,6 +127,39 @@ def predicted(raw,start,w,h,colors,matrix,lane,version):
     return out.view('u1').reshape(h,w,4)
 
 
+@lru_cache(1)
+def replay():
+    # Never load executable code from the supplied bank or its metadata.
+    root=Path(__file__).resolve().parents[1]
+    selected=os.environ.get('TRIO_INK_LIBRARY')
+    paths=[Path(selected)] if selected else [root/'底下那仨.app/Contents/Frameworks/libTrioInk.dylib',
+                                             root/'.build/Ink/libTrioInk.dylib']
+    for path in paths:
+        if path.is_file():
+            fn=ctypes.CDLL(str(path)).TrioReplay
+            fn.argtypes=[ctypes.c_char_p,ctypes.c_size_t,ctypes.c_uint32,
+                         ctypes.c_int,ctypes.c_int,ctypes.c_void_p]
+            fn.restype=ctypes.c_bool
+            return fn
+    raise FileNotFoundError('Build libTrioInk.dylib before checking v7 banks')
+
+
+def picture(raw,start,w,h,i,lane):
+    # Cross-check framing and lane selection independently of native replay.
+    length,check=struct.unpack_from('<II',raw,start)
+    if not 20<=length<=len(raw)-start:
+        raise ValueError(f'Invalid v7 record length at {i}')
+    record=raw[start:start+length]
+    ident=i|(lane<<31)
+    seed=((ident*2654435761)^(w<<16)^h)&0xffffffff
+    if zlib.crc32(record[8:],seed)!=check:
+        raise ValueError(f'Invalid v7 record checksum at {i}')
+    pixels=np.empty((h,w,4),dtype=np.uint8)
+    if not replay()(record,length,ident,w,h,pixels.ctypes.data):
+        raise ValueError(f'Unplayable v7 record at {i}')
+    return pixels
+
+
 def reader(folder):
     index=json.loads((folder/'index.json').read_bytes())
     header=folder/'pages.json'
@@ -142,7 +177,7 @@ def reader(folder):
     import brotli
     sheet=json.loads(header.read_bytes())
     version=sheet['version']
-    assert (version,len(sheet['palette'])) in ((1,255),(2,2294),(3,8414),(4,0),(5,0),(6,0))
+    assert (version,len(sheet['palette'])) in ((1,255),(2,2294),(3,8414),(4,0),(5,0),(6,0),(7,0))
     if version==6:
         assert folder.name=='Pickup' and 'lane' in sheet
     assert all(0<=value<32768 for value in sheet['palette'])
@@ -153,7 +188,17 @@ def reader(folder):
     assert lane in (0,1)
     source=classic(folder) if lane else folder
     buf=(source/'poses.bin').read_bytes()
-    if version>=4:
+    if version==7:
+        pages=sheet['pages']
+        assert index and len(index)<2**31 and pages and type(lane) is int
+        assert all(0<=a and 0<n<=len(buf)-a and 0<size<=2_097_152 for a,n,size in pages)
+        assert all(0<=p<len(pages) and 0<=start<=pages[p][2]-20 and
+                   1<=w<=640 and 1<=h<=420 for p,start,w,h in index)
+        if lane:
+            assert dict(sheet,lane=0)==json.loads((source/'pages.json').read_bytes())
+            paired=json.loads((source/'index.json').read_bytes())
+            assert [b[2:] for b in paired]==[b[2:] for b in index]
+    elif version>=4:
         colors,matrix=table(table_path(source))
         assert colors.shape[1]==(2 if 'lane' in sheet else 1)
     assert version==6 or ('shared' in sheet)==(version==5)
@@ -203,6 +248,8 @@ def reader(folder):
         p,start,w,h=index[i]
         raw=page(p)
         n=w*h
+        if version==7:
+            return picture(raw,start,w,h,i,lane)
         if version>=4:
             return predicted(raw,start,w,h,colors,matrix,lane,version)
         if raw[start]==0:
@@ -229,12 +276,27 @@ def reader(folder):
     return decode
 
 
+def hit_map(blob,size):
+    """Expand the release row table independently of the Swift hit tester."""
+    assert size>0 and size%6528==0
+    if len(blob)==size:
+        return blob
+    magic,length,n,crc=struct.unpack_from('<4sIII',blob)
+    assert magic==b'HIT1' and length==size and 0<n<=65536
+    offset=16+size//16
+    assert len(blob)==offset+n*32<size and zlib.crc32(blob[16:])==crc
+    ids=np.frombuffer(blob,'<u2',size//32,16)
+    assert ids.max()<n
+    return np.frombuffer(blob,'u1',offset=offset).reshape(n,32)[ids].tobytes()
+
+
 def inventory(original,release):
     """Catch old banks left behind by an incremental copy before packaging."""
     def files(root):
         return {p.relative_to(root) for p in root.rglob('*')
                 if p.is_file() and p.name not in ('.DS_Store','.packed')}
-    source,actual=files(original),files(release)
+    source={p for p in files(original) if p.name not in ('pictures.json','pictures.bin')}
+    actual=files(release)
     expected=set(source)
     for path in source:
         if path.name!='poses.bin':
@@ -242,7 +304,10 @@ def inventory(original,release):
         header=path.with_name('pages.json')
         expected.add(header)
         sheet=json.loads((release/header).read_bytes())
-        if sheet['version']>=4:
+        if sheet['version']==7:
+            if sheet.get('lane')==1:
+                assert (release/path).stat().st_size==0
+        elif sheet['version']>=4:
             folder=(release/path.parent).absolute()
             bank=classic(folder) if sheet.get('lane')==1 else folder
             expected.add(table_path(bank).relative_to(release.absolute()))
@@ -250,12 +315,18 @@ def inventory(original,release):
                 assert (folder/'poses.bin').stat().st_size==0
                 assert dict(sheet,lane=0)==json.loads((bank/'pages.json').read_bytes())
                 assert (folder/'index.json').read_bytes()==(bank/'index.json').read_bytes()
-    allowed={Path(name) for name in ('LICENSE','ARTWORK.md','AppIcon.icns')}
+    allowed={Path(name) for name in ('LICENSE','ARTWORK.md','AppIcon.icns','Studio.html','LICENSE_SKIA')}
     missing=expected-actual
     extra=actual-expected-allowed
     if missing or extra:
         raise ValueError(f'Check stale or missing assets. Missing {sorted(missing)[:5]}, extra {sorted(extra)[:5]}')
-    print('PASS asset inventory',len(actual),'files')
+    base_bytes=0
+    for path in sorted(source):
+        if path.name=='hit.bin':
+            master=(original/path).read_bytes()
+            assert hit_map((release/path).read_bytes(),len(master))==master,path
+            base_bytes+=len(master)
+    print('PASS asset inventory',len(actual),'files,',base_bytes,'base mask bytes')
 
 
 if __name__=='__main__':
@@ -270,4 +341,4 @@ if __name__=='__main__':
             assert np.array_equal(raw(i),packed(i)),(bank,i)
             checked+=1
     assert checked
-    print('PASS independent Python decoder',checked,'RGBA samples')
+    print('PASS Python framing and RGBA samples (v7 uses native replay)',checked)

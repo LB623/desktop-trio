@@ -26,6 +26,14 @@ if [[ $# == 1 ]]; then
     mv "$stage" "$mac/Art/Generated"
 fi
 cd "$mac"
+if [[ "$release" == true ]]; then
+    if [[ -e Resources || -L Resources ]]; then
+        echo "保留现有 Mac/Resources。正式发布请在干净目录构建，或用 Art/pictures.py 指定空目录。" >&2
+        exit 1
+    fi
+    bash Ink/build.sh
+    export TRIO_PICTURES=1
+fi
 if [[ ! -x Art/.venv/bin/python ]]; then
     python3.11 -m venv Art/.venv
 fi
@@ -37,7 +45,7 @@ else
     "$py" Art/render.py --from-1.13
 fi
 if [[ "$release" == true ]]; then
-    "$py" Art/compact.py --release
+    "$py" Art/pictures.py
 else
     "$py" Art/compact.py
 fi

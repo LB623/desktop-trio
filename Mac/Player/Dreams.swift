@@ -1,11 +1,11 @@
 import SpriteKit
 
-// Cache only within one actor. Keys compare the complete bytes, so two
+// Cache only while loading an actor or theatre. Keys compare the complete bytes, so two
 // costumes with different poses still load and validate independently.
 final class ToyTrackCache {
-    var pickup=[Data:[String:[ToyBook.Pickup]]]()
+    var pickup=[Data:[String:ToyBook.Releases]]()
     var ordinary=[Data:[String:[[Piece]]]]()
-    static func read<T:Decodable>(_ folder:URL,_ cache:inout [Data:[String:[T]]]) throws ->[String:[T]] {
+    static func read<T:Decodable>(_ folder:URL,_ cache:inout [Data:[String:T]]) throws ->[String:T] {
         let bytes=try Data(contentsOf:folder.appendingPathComponent("tracks.json"),options:.mappedIfSafe)
         if let tracks=cache[bytes] { return tracks }
         let decoder=JSONDecoder()
@@ -15,14 +15,14 @@ final class ToyTrackCache {
         let prefix=Data("{\"ordinary\":".utf8),join=Data(",\"encore\":".utf8)
         let length=bytes.count-prefix.count-join.count-1
         let middle=prefix.count+length/2
-        let tracks:[String:[T]]
+        let tracks:[String:T]
         if length>0,length%2==0,bytes.starts(with:prefix),bytes.last==UInt8(ascii:"}"),
            bytes[middle...].starts(with:join),
            bytes[prefix.count..<middle]==bytes[middle+join.count..<(bytes.count-1)] {
-            let both=try decoder.decode([T].self,from:bytes[prefix.count..<middle])
+            let both=try decoder.decode(T.self,from:bytes[prefix.count..<middle])
             tracks=["ordinary":both,"encore":both]
         } else {
-            tracks=try decoder.decode([String:[T]].self,from:bytes)
+            tracks=try decoder.decode([String:T].self,from:bytes)
         }
         cache[bytes]=tracks
         return tracks
@@ -47,8 +47,59 @@ struct ToyBook {
         struct Beat:Decodable { let parts:[Piece],hands:Hands }
         let start:Hands,steps:[Beat]
     }
+    // Each interruption needs exactly one eight-beat gesture. Keep the hand
+    // positions and layer order contiguous instead of retaining one separate
+    // layer array for every possible beat of every sleeping costume.
+    struct Releases:Decodable {
+        private var starts=[Pickup.Hands]()
+        private var hands=[Pickup.Hands]()
+        private var ends=[UInt32(0)]
+        private var pieces=[Piece]()
+        private var order=[UInt32]()
+        var count:Int { starts.count }
+        func fits(_ indices:Range<Int>)->Bool { pieces.allSatisfy { indices.contains($0.id) } }
+
+        init(from decoder:Decoder) throws {
+            var rows=try decoder.unkeyedContainer()
+            var ids=[Piece:UInt32]()
+            if let n=rows.count {
+                starts.reserveCapacity(n)
+                hands.reserveCapacity(n*8)
+                ends.reserveCapacity(n*8+1)
+                order.reserveCapacity(n*8)
+            }
+            while !rows.isAtEnd {
+                let track=try rows.decode(Pickup.self)
+                guard track.steps.count==8 else { throw CocoaError(.fileReadCorruptFile) }
+                starts.append(track.start)
+                for beat in track.steps {
+                    guard !beat.parts.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+                    hands.append(beat.hands)
+                    for part in beat.parts {
+                        if let id=ids[part] { order.append(id) }
+                        else {
+                            guard let slot=UInt32(exactly:pieces.count) else { throw CocoaError(.fileReadCorruptFile) }
+                            ids[part]=slot
+                            order.append(slot)
+                            pieces.append(part)
+                        }
+                    }
+                    guard let end=UInt32(exactly:order.count) else { throw CocoaError(.fileReadCorruptFile) }
+                    ends.append(end)
+                }
+            }
+        }
+        subscript(_ sample:Int)->Pickup {
+            let start=sample*8
+            let steps=(start..<(start+8)).map { i in
+                let parts=order[Int(ends[i])..<Int(ends[i+1])].map { pieces[Int($0)] }
+                return Pickup.Beat(parts:parts,hands:hands[i])
+            }
+            return Pickup(start:starts[sample],steps:steps)
+        }
+    }
     let poses:Frames
-    let release,extraRelease:[Pickup]
+    let release,extraRelease:Releases
     let bank:Frames
     let ordinary,encore:[[Piece]]
     let timing:Timing
@@ -64,11 +115,8 @@ struct ToyBook {
         let poses=try Frames(path)
         let tracks=try ToyTrackCache.read(path,&copies.pickup)
         guard let first=tracks["ordinary"],let extra=tracks["encore"],first.count==a.count,extra.count==b.count,
-              (first+extra).allSatisfy({ track in
-                  track.steps.count==8 && track.steps.allSatisfy { step in
-                      !step.parts.isEmpty && step.parts.allSatisfy {poses.order.indices.contains($0.id)}
-                  }
-              }) else { throw CocoaError(.fileReadCorruptFile) }
+              first.fits(poses.order.indices),extra.fits(poses.order.indices)
+        else { throw CocoaError(.fileReadCorruptFile) }
         self.poses=poses
         release=first
         extraRelease=extra
@@ -220,7 +268,10 @@ final class SoloToy:SKNode {
     }
     private func draw() {
         guard let b=book else { return }
-        display((boosted ? b.encore : b.ordinary)[sample],bank:b.bank)
+        let clip=boosted ? b.encore : b.ordinary
+        display(clip[sample],bank:b.bank)
+        let next=sample+(reversing ? -1:1)
+        if clip.indices.contains(next) { b.bank.prepare(clip[next].map(\.id)) }
     }
     private func display(_ parts:[Piece],bank:Frames) {
         isHidden=false

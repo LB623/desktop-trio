@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import struct
 import sys
+import zlib
 
 import brotli
 
@@ -99,3 +100,27 @@ for lane, name in enumerate(('dali', 'night')):
     header = dict(version=6, lane=lane, pages=pages, palette=[])
     (folder/'pages.json').write_text(json.dumps(header))
     (folder/'index.json').write_text(json.dumps([[i, 0, 5, 1] for i in range(len(pages))]))
+
+# The two v7 lanes share the page but point to distinct records. Literal
+# fixtures test the record boundaries without storing any character art.
+root = work / 'v7'
+page = bytearray()
+entries = [[], []]
+for lane, pixel in enumerate((day, dark)):
+    body = bytes(12) + pixel
+    for i, case in enumerate(('ok', 'lane', 'id', 'crc', 'length', 'pixels', 'ok')):
+        entries[lane].append([0, len(page), 1, 1])
+        ident = (0 if case == 'id' else i) | ((lane ^ (case == 'lane')) << 31)
+        seed = (ident*2654435761 ^ (1 << 16) ^ 1) & 0xffffffff
+        payload = body + (pixel if case == 'pixels' else b'')
+        crc = zlib.crc32(payload, seed) ^ (case == 'crc')
+        size = 19 if case == 'length' else 8 + len(payload)
+        page.extend(struct.pack('<II', size, crc) + payload)
+compressed = brotli.compress(bytes(page))
+for lane, name in enumerate(('dali', 'night')):
+    folder = root/'Toys'/name
+    folder.mkdir(parents=True)
+    header = dict(version=7, lane=lane, pages=[[0,len(compressed),len(page)]], palette=[])
+    (folder/'poses.bin').write_bytes(b'' if lane else compressed)
+    (folder/'pages.json').write_text(json.dumps(header))
+    (folder/'index.json').write_text(json.dumps(entries[lane]))

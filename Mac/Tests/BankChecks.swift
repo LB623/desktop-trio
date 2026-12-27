@@ -137,6 +137,20 @@ import Foundation
                 }
             }
             print("PASS v6 paired short codes, masks, odd width and 14 malformed tiles")
+            if CommandLine.arguments.contains("--v7") {
+                for skin in ["dali","night"] {
+                    let bank=try Frames(root.appendingPathComponent("v7/Toys/\(skin)"))
+                    let dark=skin=="night"
+                    let rgba=Data(dark ? [3,4,5,16]:[0,1,2,15])
+                    for id in [6,0] {
+                        precondition(bank.pixels(id)==rgba && bank.hit(id,0,0)==dark)
+                    }
+                    for id in 1...5 {
+                        precondition(bank.pixels(id)==nil && !bank.hit(id,0,0),"v7 record \(id)")
+                    }
+                }
+                print("PASS v7 paired offsets, masks and 10 invalid lane, ID, CRC and length records")
+            }
             return
         }
         let original=URL(fileURLWithPath:CommandLine.arguments[1],isDirectory:true)
@@ -147,12 +161,20 @@ import Foundation
             path==basename || path.hasSuffix("/"+basename)
         }
         let banks=files.filter { named($0,"poses.bin") }
-        var sprites=0,pixels=0,masks=0,maskBits=0,probes=0,random=0,metadata=0
-        for name in files where !named(name,"index.json") && !named(name,"poses.bin") && !named(name,".packed") {
+        var sprites=0,pixels=0,masks=0,maskBits=0,probes=0,random=0,metadata=0,baseBytes=0
+        let generated=["index.json","poses.bin","pictures.json","pictures.bin",".packed"]
+        for name in files where !generated.contains(where:{ named(name,$0) }) {
             let f=original.appendingPathComponent(name)
             if f.hasDirectoryPath { continue }
+            if named(name,"hit.bin") {
+                let master=try Data(contentsOf:f,options:.alwaysMapped)
+                let hit=try HitMap(release.appendingPathComponent(name),count:master.count)
+                precondition(hit.elementsEqual(master),"Different base mask: \(name)")
+                baseBytes+=master.count
+                continue
+            }
             guard fm.contentsEqual(atPath:f.path,andPath:release.appendingPathComponent(name).path) else {
-                fatalError("Different track, pose order, base mask, anchor or character file: \(name)")
+                fatalError("Different track, pose order, anchor or character file: \(name)")
             }
             metadata+=1
         }
@@ -205,6 +227,7 @@ import Foundation
         }
         precondition(!banks.isEmpty && probes>0)
         print("PASS",banks.count,"banks",sprites,"sprites",pixels,"pixels",metadata,"metadata files",
+              baseBytes,"base mask bytes",
               masks,"packed masks",maskBits,"mask bits",probes,"hit probes",random,"out-of-order reads")
     }
 }

@@ -1,6 +1,6 @@
 import SpriteKit
 
-struct Piece: Decodable {
+struct Piece: Decodable, Hashable {
     let name:String
     private let number:UInt32
     private let left,top:Int16
@@ -17,10 +17,10 @@ private struct Tracks {
     let bank:Frames
     let clips:[String:[[Piece]]]
     let opening:[Int:Frames.Tile]
-    init(_ dir:URL, _ key:String, role who:String, linked:Bool=false, hatch:Bool=false) throws {
+    init(_ dir:URL, _ key:String, _ copies:ToyTrackCache, role who:String, linked:Bool=false, hatch:Bool=false) throws {
         let path=dir.appendingPathComponent(key)
         bank=try Frames(path)
-        clips=try JSONDecoder().decode([String:[[Piece]]].self,from:Data(contentsOf:path.appendingPathComponent("tracks.json")))
+        clips=try ToyTrackCache.read(path,&copies.ordinary)
         var lengths=["open":32,"deal":180,"caught":156,"work":120,"peek":44,"resume":48,"close":32]
         if who=="aliu" { lengths.merge(["yawn":121,"tea":45,"wait":72,"ride":169]) { _,n in n } }
         if ["dali","laojiao"].contains(who) { lengths["brace"]=169 }
@@ -109,10 +109,11 @@ final class Theatre: SKScene {
         let dir=resources.appendingPathComponent("Show")
         var castList=[String:ActorPackage]()
         var books=[String:Tracks]()
+        let copies=ToyTrackCache()
         func load(_ key:String,role:String) throws {
-            let table=try Tracks(dir,key,role:role)
-            let linked=try Tracks(resources.appendingPathComponent("Events"),key,role:role,linked:true)
-            let hatch=try Tracks(resources.appendingPathComponent("Hatch"),key,role:role,hatch:true)
+            let table=try Tracks(dir,key,copies,role:role)
+            let linked=try Tracks(resources.appendingPathComponent("Events"),key,copies,role:role,linked:true)
+            let hatch=try Tracks(resources.appendingPathComponent("Hatch"),key,copies,role:role,hatch:true)
             books[key]=table
             books[key+"-linked"]=linked
             books[key+"-hatch"]=hatch
@@ -202,7 +203,8 @@ final class Theatre: SKScene {
         let linked=RehearsalClock.durations[animation] != nil || animation=="park"
         let hatch=animation=="hatch"
         let book=art[hatch ? id+"-hatch" : linked ? id+"-linked" : id]!
-        let items=book.clips[hatch ? hatchParent : animation]![i]
+        let clip=book.clips[hatch ? hatchParent : animation]!
+        let items=clip[i]
         if animation != "park" { trace[who]=(hatch ? "hatch-"+hatchParent : animation)+":\(i)" }
         for p in items {
             let table=p.name=="prop_legs" || p.name=="prop_board"
@@ -225,6 +227,7 @@ final class Theatre: SKScene {
             }
             if person == nil && !p.name.lowercased().contains("shadow") { signals.append(p.name) }
         }
+        if i+1<clip.count && !tableOnly { book.bank.prepare(clip[i+1].map(\.id)) }
     }
 
     // Use the same single-person poses, contact maps and animated pupils in
@@ -237,6 +240,8 @@ final class Theatre: SKScene {
         let x=offset+(left ? -1 : 1)*Int(atlas.clip.x[frame])
         let layer=who+"_solo"
         place(layer,atlas.frames[frame],x,0,depth,left:left,alpha:alpha,owner:who)
+        let next=motion == .nap ? nod(for:who,ahead:1).depth:step+1
+        if next != step && next<r[1] { atlas.frames.prepareFrame(r[0]+next) }
         let feet=atlas.anchors[frame]
         let heel=(feet[0][0]+feet[1][0])/2+9
         pivots[who]=CGPoint(x:(CGFloat(offset)+(left ? -heel : heel))/2-40,y:0)
@@ -327,12 +332,12 @@ final class Theatre: SKScene {
         }
     }
 
-    func nod(for id:String)->(depth:Int,age:Double) {
+    func nod(for id:String,ahead:Int=0)->(depth:Int,age:Double) {
         let delay=id=="aliu" ? 0 : id=="dali" ? 37 : 78
         let waking=clock.beat == .rise
-        let now=waking ? clock.wakeAt : clock.frame
+        let now=waking ? clock.wakeAt : clock.frame+ahead
         let age=Double(max(0,now-delay))
-        let u=waking ? min(1,Double(max(0,clock.frame-delay/9))/24) : 0
+        let u=waking ? min(1,Double(max(0,clock.frame+ahead-delay/9))/24) : 0
         let d=age>0 ? Interaction.nod(age)*(1-u*u*(3-2*u)) : 0
         return (Int(d.rounded()),age)
     }

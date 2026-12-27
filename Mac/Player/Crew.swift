@@ -65,7 +65,8 @@ struct CrewMember {
     // for the menu, keeping the eyes, helmet and braid in a single crop.
     static func portrait(_ skin:Skin)->CGImage? {
         guard let first=skin.atlas.clip.clips["tapBody"]?.first else { return nil }
-        return skin.atlas.frames[first].cgImage().cropping(to:CGRect(x:30,y:0,width:156,height:132))
+        let bank=skin.atlas.frames
+        return bank.menuImage(bank.order[first])?.cropping(to:CGRect(x:30,y:0,width:156,height:132))
     }
 }
 
