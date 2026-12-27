@@ -2,9 +2,9 @@
 
 主仓库保留程序、绘制脚本、测试和封面。安装包、完整图集和离屏验收原片留在 Git 之外。发布用 [GitHub Releases](https://github.com/LB623/desktop-trio/releases)。以下命令在仓库根目录执行。
 
-2.5 的 Mac 包沿用 2.0 的工坊和固件。工坊位于 `Mac/Studio/Studio.html`。构建时随 Mac 应用签名。独立附件 `desktop-trio-studio.zip` 收录同一 HTML、工坊说明、LICENSE、ARTWORK.md 和两份经核对的原创示例 `sprig.trio` 与 `tuque.trio`。个人项目和原图不进入仓库或安装包。离屏验收方法见[验证说明](../README.md#看代码和验证)。
+2.6 的 Mac 包沿用 2.0 的工坊和固件。工坊位于 `Mac/Studio/Studio.html`。构建时随 Mac 应用签名。独立附件 `desktop-trio-studio.zip` 收录同一 HTML、工坊说明、LICENSE、ARTWORK.md 和两份经核对的原创示例 `sprig.trio` 与 `tuque.trio`。个人项目和原图不进入仓库或安装包。离屏验收方法见[验证说明](../README.md#看代码和验证)。
 
-首页为每支演示固定对应的发行版本。2.5 用 `desktop-trio-station.mp4`。2.4 用 `desktop-trio-fair.mp4`。2.3 用 `desktop-trio-shift.mp4`。2.2 用 `desktop-trio-window.mp4`。独立奶糖预览与上版逐字节相同，沿用 2.1 的附件。2.1 用 `desktop-trio-light.mp4` 和 `desktop-trio-bunny.mp4`。2.0 的换图演示用 `desktop-trio-personal.mp4`。1.60 的云朵邮局用 `desktop-trio-post.mp4`。1.50 的掌心萤火用 `desktop-trio-palm.mp4`。1.40 的隔天回礼用 `desktop-trio-gifts.mp4`。其余三支基础演示沿用 1.30 附件。窗边朋友与小屏对照片用 `desktop-trio-preview.mp4`，工友小剧场用 `desktop-trio-workers.mp4`，小屏放大演示用 `desktop-trio-lcd.mp4`。发布前按[验证说明](../README.md#看代码和验证)重放，确认影片与当前程序一致，再核对附件名和校验值。
+首页为每支演示固定对应的发行版本。2.6 用 `desktop-trio-toys.mp4`。2.5 用 `desktop-trio-station.mp4`。2.4 用 `desktop-trio-fair.mp4`。2.3 用 `desktop-trio-shift.mp4`。2.2 用 `desktop-trio-window.mp4`。独立奶糖预览与上版逐字节相同，沿用 2.1 的附件。2.1 用 `desktop-trio-light.mp4` 和 `desktop-trio-bunny.mp4`。2.0 的换图演示用 `desktop-trio-personal.mp4`。1.60 的云朵邮局用 `desktop-trio-post.mp4`。1.50 的掌心萤火用 `desktop-trio-palm.mp4`。1.40 的隔天回礼用 `desktop-trio-gifts.mp4`。其余三支基础演示沿用 1.30 附件。窗边朋友与小屏对照片用 `desktop-trio-preview.mp4`，工友小剧场用 `desktop-trio-workers.mp4`，小屏放大演示用 `desktop-trio-lcd.mp4`。发布前按[验证说明](../README.md#看代码和验证)重放，确认影片与当前程序一致，再核对附件名和校验值。
 
 ## 用补丁升级
 
@@ -65,6 +65,40 @@ python3.11 Mac/package.py "$PWD/Mac/底下那仨·奶糖.app"
 ```
 
 演示需要 FFmpeg 和绘图环境。测试命令末尾加 `--check` 时只做离屏回放和计时。测试包括连续拎起、道具中断、睡眠、暂停和离场重返。每次运行的输出目录由脚本打印。单角色版没有 USB 或系统输入采集模块。发布附件名在版本号后加角色标识，例如 `-bunny-macOS-arm64.zip`。
+
+## 按需读动作
+
+2.6 保留 2.5 的全部 v8 图像。184 份图块索引改用 IDX1，每条 6 字节，按列存页号、偏移和尺寸。超过 256 页时保留 JSON。74 份拎起轨迹表改用 LFT1，按列存手的位置、分层和道具。普通与加演完全相同的 26 份只存一套。校验索引、页表、时间线与数据后，只为当前中断取出八拍。超出整数精度或其他约束的新素材保留 JSON。旧版动作表和个人作品仍可读。
+
+解压后，索引从 5.77 降至 1.88 MiB，拎起轨迹从 28.25 降至 5.17 MiB。327,405 条绘制记录恢复后共 3,953,318,030 字节，逐条一致。30,844 个起点、246,752 拍和 399,940 个图层与旧表完全一致。28 组索引边界测试通过，另有 21 份损坏或错配的拎起表被拒绝。
+
+2.5 和 2.6 在同一台 Mac 按旧、新、新、旧交替跑，每轮用独立进程，2× 离屏按每秒 60 帧推进。内存取场景第 60 秒，单位 MiB。物理占用用 macOS 的 `phys_footprint`。P95 为前 60 秒第 95 百分位帧耗时，单位毫秒。CPU 秒为同段进程用时，含画面和小屏核对。各取两轮均值，首帧另计。
+
+| 工友和窗边朋友 | 物理占用 2.5 → 2.6 | RSS 2.5 → 2.6 | P95 2.5 → 2.6 | CPU 秒 2.5 → 2.6 |
+| --- | ---: | ---: | ---: | ---: |
+| 单个工友 | 60.08 → 48.24 | 95.91 → 92.79 | 3.00 → 2.99 | 4.73 → 4.74 |
+| 围桌三人 | 72.22 → 61.44 | 101.77 → 99.66 | 3.84 → 3.82 | 31.90 → 31.79 |
+| 分开的四位工友 | 83.06 → 71.20 | 122.34 → 119.16 | 3.40 → 3.40 | 17.28 → 17.37 |
+| 围桌、小满和两位朋友 | 89.06 → 77.99 | 128.81 → 126.68 | 4.62 → 4.61 | 40.33 → 40.48 |
+| 分开的四位工友和四位朋友 | 90.31 → 76.45 | 144.51 → 139.55 | 3.55 → 3.55 | 19.98 → 19.96 |
+
+2.6 五组活动期间最慢一帧 15.43 毫秒，超过 16.67 毫秒共 0 帧。八人冷启动首帧均值 581.12 → 335.17 毫秒。六人和八人组还要经过 20 次离开和重返，再活动 30 秒。八人结束时物理占用 95.20 → 82.24 MiB，全程峰值均值 105.88 → 92.20 MiB。奶糖独立版第 60 秒物理占用 12.88 → 10.31 MiB，P95 为 1.32 → 1.31 毫秒。
+
+另跑两轮带对照画面的压力测试，12,496 帧的 BGRA、点击采样、事件、时钟和模拟小屏摘要均与 2.5 一致。绘制最慢 13.92 毫秒，含读回最慢 14.12 毫秒。对照和采样会额外占用内存，此项物理峰值 248.80 MiB。实机窗口、系统合成、耗电和 ESP32 实物待验。
+
+从仓库根目录运行。旧版资源目录指 2.5 应用内的 Contents/Resources，应用路径指本版完整包。前两条命令复演中断、半速、梦境和模拟小屏。后面的比对使用同一份 2.5 图像数据，单独测索引变化。
+
+```sh
+bash Mac/Tests/lift-checks.sh "/path/to/2.5/底下那仨.app/Contents/Resources" "Mac/底下那仨.app"
+bash Mac/Tests/lift-film.sh
+cd Mac
+old="/path/to/2.5/底下那仨.app/Contents/Resources"
+work="$(python3 ../tools/offscreen_review.py work index)"
+export TRIO_INK_LIBRARY="$PWD/底下那仨.app/Contents/Frameworks/libTrioInk.dylib"
+python3 -B Tests/indexcheck.py prepare "$old" "$work"
+swiftc -swift-version 5 -O -parse-as-library Player/Frames.swift Tests/IndexChecks.swift -o "$work/index-check"
+python3 -B Tests/indexcheck.py run "$old" "$work"
+```
 
 ## 图集与体积
 
