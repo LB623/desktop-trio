@@ -169,6 +169,7 @@ private final class FriendPanel:NSPanel {
     private let root:URL
     private var visitors=[FriendView]()
     private var roster:FriendRoster
+    private let individual:Bool
     private let prefs=UserDefaults.standard
     private var suspended=true
     var only:Bool { roster.only }
@@ -180,8 +181,9 @@ private final class FriendPanel:NSPanel {
         case join,only,trick,nap,slow,pause,through,place,all,workers,dismiss
     }
 
-    init(_ root:URL) {
+    init(_ root:URL,solo:FriendBook?=nil) {
         self.root=root
+        individual=solo != nil
         let defaults=UserDefaults.standard
         roster=FriendRoster(ids:(try? FriendBook.names(root)) ?? [],saved:defaults.stringArray(forKey:"Friends.invited") ?? [],
                             only:defaults.bool(forKey:"Friends.only"))
@@ -191,7 +193,10 @@ private final class FriendPanel:NSPanel {
         menu.addItem(withTitle:"邀请小动物",action:nil,keyEquivalent:"").isEnabled=false
         item.submenu=menu
         item.isHidden=roster.ids.isEmpty
-        if !roster.selected.isEmpty { prepare() }
+        if let solo {
+            roster.focus(solo.id)
+            visitors=[FriendView(solo,phase:0)]
+        } else if !roster.selected.isEmpty { prepare() }
     }
     // Most launches restore only the workers. Leave both pose banks unmapped
     // until a saved visitor returns or the submenu is actually opened.
@@ -249,16 +254,21 @@ private final class FriendPanel:NSPanel {
         }
         for pet in visitors {
             let s=pet.scene,b=s.book
-            let row=menu.addItem(withTitle:b.name+" · "+b.species,action:nil,keyEquivalent:"")
-            row.image=pet.portrait
-            row.state=s.active ? .on:.off
-            let detail=NSMenu()
-            detail.autoenablesItems=false
-            row.submenu=detail
-            add(detail,s.active ? "让"+b.name+"回家":"叫"+b.name+"来",.join,pet)
-            add(detail,"只看"+b.name,.only,pet)
-            if !s.active { continue }
-            detail.addItem(.separator())
+            let detail:NSMenu
+            if individual {
+                detail=menu
+            } else {
+                let row=menu.addItem(withTitle:b.name+" · "+b.species,action:nil,keyEquivalent:"")
+                row.image=pet.portrait
+                row.state=s.active ? .on:.off
+                detail=NSMenu()
+                detail.autoenablesItems=false
+                row.submenu=detail
+                add(detail,s.active ? "让"+b.name+"回家":"叫"+b.name+"来",.join,pet)
+                add(detail,"只看"+b.name,.only,pet)
+                if !s.active { continue }
+                detail.addItem(.separator())
+            }
             add(detail,"双击 · "+b.trick,.trick,pet)
             detail.items.last?.isEnabled = !s.playbackPaused && !s.sleeping && !s.dragging
             add(detail,s.sleeping ? "叫醒"+b.name:"打个盹",.nap,pet)
@@ -267,6 +277,7 @@ private final class FriendPanel:NSPanel {
             add(detail,"鼠标穿透",.through,pet,!s.pointerEnabled)
             add(detail,"找个空位",.place,pet)
         }
+        if individual { return }
         menu.addItem(.separator())
         add(menu,"都来玩",.all)
         add(menu,only ? "叫工友回来":"只看小动物",.workers)

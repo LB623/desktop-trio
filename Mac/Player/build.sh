@@ -12,7 +12,7 @@ ready() {
     # the secondary lane can have an empty poses.bin placeholder.
     local header="${1%/*}/pages.json"
     [[ "$1" == */poses.bin && -f "$1" && -s "$header" ]] &&
-        [[ "$(plutil -extract version raw -o - "$header")" == [345] &&
+        [[ "$(plutil -extract version raw -o - "$header")" == [3456] &&
            "$(plutil -extract lane raw -o - "$header")" == 1 ]]
 }
 
@@ -67,25 +67,7 @@ xcrun swiftc -parse-as-library -swift-version 5 -O -target "$(uname -m)-apple-ma
     "$src"/*.swift "$src"/../Pocket/*.swift -o "$contents/MacOS/VisitLive"
 rsync -a --exclude='.packed' --exclude='.DS_Store' --exclude='*/Skins/*/*.png' "$assets/" "$contents/Resources/"
 cp "$src/../../LICENSE" "$src/../../ARTWORK.md" "$contents/Resources/"
-cat >"$contents/Info.plist" <<'PLIST'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>CFBundleDisplayName</key><string>底下那仨</string>
-    <key>CFBundleName</key><string>底下那仨</string>
-    <key>CFBundleIdentifier</key><string>local.dixianasa.workmates</string>
-    <key>CFBundleExecutable</key><string>VisitLive</string>
-    <key>CFBundleIconFile</key><string>AppIcon.icns</string>
-    <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleVersion</key><string>29</string>
-    <key>CFBundleShortVersionString</key><string>1.29</string>
-    <key>LSMinimumSystemVersion</key><string>13.0</string>
-    <key>LSUIElement</key><true/>
-    <key>NSHighResolutionCapable</key><true/>
-</dict>
-</plist>
-PLIST
+cp "$src/Info.plist" "$contents/"
 plutil -lint "$contents/Info.plist"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
