@@ -191,8 +191,222 @@ void paddle(Ink b, int x, int y, int u, int v) {
     b.line(x,y,u,v,false);
 }
 
+// Two more 17-column silhouettes. Keep the original motion vocabulary and
+// wire roles so older panels still play a full visitor performance.
+FriendBeat postBeat(Move move, int f, bool sheep) {
+    FriendBeat p=friendBeat(move,f,sheep);
+    switch (move) {
+    case Move::Rest:
+        p.shut=distance(f-(sheep ? 53 : 82))<=3;
+        p.gaze=-pulse(f,sheep ? 86 : 49,23,1);
+        p.gasp=!sheep && (distance(f-57)<4 || distance(f-72)<3);
+        p.tail=pulse(f,sheep ? 32 : 36,11,2);
+        break;
+    case Move::Watch:
+        p.shut=distance(f-(sheep ? 58 : 53))<=3;
+        p.gasp=!sheep && distance(f-31)<4;
+        break;
+    case Move::Pat:
+        p.shut=distance(f-7)<=5 || distance(f-29)<=7;
+        p.wave=pulse(f,20,11,4)+pulse(f,34,11,5);
+        p.gasp=distance(f-17)<=6 || (!sheep && distance(f-34)<5);
+        break;
+    case Move::Cheer:
+        p={};
+        if (sheep) {
+            p.nod=-pulse(f,19,12,1)-pulse(f,64,8,1)+pulse(f,76,8,2)+pulse(f,103,7,2)+
+                   pulse(f,134,8,1)+pulse(f,162,9,2)-pulse(f,175,7,1);
+            p.air=arc(f-79,20,3);
+            p.shut=distance(f-54)<4 || distance(f-81)<12 || distance(f-135)<4 || distance(f-189)<6;
+            p.gaze=int((f>17 && f<65) || (f>94 && f<182));
+            p.gasp=distance(f-64)<6 || distance(f-86)<7 || distance(f-134)<5;
+            p.wave=pulse(f,77,42,5)+pulse(f,135,18,2)+pulse(f,173,26,4);
+            p.tail=pulse(f,85,19,2);
+        } else {
+            p.nod=pulse(f,26,13,2)-pulse(f,57,18,1)+pulse(f,96,7,1)+pulse(f,118,9,2)+
+                   pulse(f,155,7,2)+pulse(f,176,7,1)-pulse(f,187,8,1);
+            p.air=arc(f-96,20,2);
+            p.shut=distance(f-26)<4 || distance(f-74)<3 || distance(f-99)<5 ||
+                   distance(f-155)<4 || distance(f-194)<5;
+            p.gaze=int(f>78 && f<133)-pulse(f,145,9,1);
+            p.gasp=distance(f-43)<4 || distance(f-111)<10 || distance(f-159)<5 || distance(f-184)<7;
+            p.cup=mix(0,3,f-13,15)-mix(0,3,f-101,9);
+            p.wave=pulse(f,108,9,7)+pulse(f,122,10,5);
+            p.tail=pulse(f,36,12,1)+pulse(f,99,7,2)+pulse(f,123,12,2);
+        }
+        break;
+    case Move::Grab:
+        p.shut=distance(f-(sheep ? 47 : 29))<4;
+        p.wave=sheep ? 1 : 3+pulse(f%24,12,12,3);
+        p.gasp=true;
+        break;
+    case Move::Lift:
+    case Move::Drop: {
+        int rise=move==Move::Lift ? f : 11-f;
+        p.wave=mix(0,sheep ? 1 : 3,rise-1,9);
+        p.gasp=rise>=6;
+        break;
+    }
+    case Move::Wake:
+        p.wave=sheep ? 0 : pulse(f,24,14,5);
+        break;
+    default: break;
+    }
+    return p;
+}
+
+void envelope(Ink b, int x, int y, int w) {
+    b.box(x-w,y-2,w*2+1,5);
+    b.line(x-w,y-2,x,y);
+    b.line(x+w,y-2,x,y);
+    b.pixel(x,y+1);
+}
+
+void glider(Ink b, int x, int y, int d) {
+    b.rect(x-3,y-2,7,4,false);
+    b.line(x-3*d,y,x+3*d,y-2);
+    b.line(x-3*d,y,x+2*d,y);
+    b.line(x+d,y-1,x+3*d,y-2);
+    b.line(x+2*d,y-1,x+2*d,y);
+    b.line(x-d,y+1,x+d,y+1);
+    b.pixel(x-d,y+2);
+}
+
+void postTrick(Ink b, bool sheep, int x, int y, int base, int eye, int d, int f) {
+    if (sheep) {
+        // A tuft brushes the cheek, becomes a letter and lands on the curl.
+        if (f<12 || f>=191) return;
+        int u=5, v=eye-9;
+        if (f<87) {
+            u=mix(3,6,f-12,11)-mix(0,2,f-42,33)+mix(0,2,f-77,9);
+            v=mix(y-24,y-10,f-19,34)-mix(0,8,f-77,10);
+            b.bubble(x+u*d,v,1+int(f>=17 && f<84));
+            if (f>=23 && f<81) b.pixel(x+(u-2)*d,v-1);
+            return;
+        }
+        if (f<131) v=mix(y-18,y-22,f-87,44)-arc(f-87,44,6);
+        if (f>=168) v=eye-9-mix(0,4,f-168,18);
+        if (f<182) envelope(b,x+u*d,v,f<94 || f>174 ? 2:3);
+        if (distance(f-94)<6 || distance(f-182)<9) b.star(x+d,v,1);
+    } else {
+        // Both wings press the envelope flat before the front crease opens.
+        if (f<25 || f>=199) return;
+        int u=0, v=base-4-mix(0,1,f-26,16);
+        if (f<77) {
+            envelope(b,x,v,f<35 || f>=62 ? 2:3);
+            return;
+        }
+        if (f<153) {
+            u=mix(0,5,f-84,24)-mix(0,5,f-117,34);
+            v=mix(base-5,y-26,f-99,34)+mix(0,2,f-135,18);
+        } else {
+            u=mix(0,4,f-175,19);
+            v=eye-11-mix(0,3,f-175,17);
+        }
+        if (f<190) glider(b,x+u*d,v,d);
+        if (distance(f-90)<4 || distance(f-190)<9) b.star(x-5*d,v,1);
+    }
+}
+
+void postPose(Ink b, const Actor &a, bool sheep) {
+    const int x=a.x, y=a.y, f=a.frame, d=(a.look & Left) ? -1 : 1;
+    const FriendBeat p=postBeat(a.move,f,sheep);
+    const int base=y-p.air, e=base-13+p.nod-p.breath;
+    for (int k=-1;k<=1;k+=2) {
+        const int ankle=x+k*(3-int(p.air>0));
+        b.rect(ankle-1,base-1,3,2);
+        if (!sheep) b.pixel(ankle+2*d,base);
+        b.line(x+3*k,base-2,x+5*k,base-4);
+        b.line(x+5*k,base-4,x+4*k,e+4);
+    }
+    b.rect(x-3,base-2,7,1);
+    if (sheep) {
+        b.line(x-4*d,e+5,x+2*d,base-3);
+        b.box(x+2*d-2,base-5,5,4);
+        b.pixel(x+2*d,base-4);
+        b.bubble(x-6*d,base-4-p.tail,2);
+    } else {
+        b.line(x-3*d,base-2,x-8*d,base-5-p.tail);
+        b.line(x-8*d,base-5-p.tail,x-4*d,base-4-p.tail);
+        b.line(x-4*d,base-4,x-8*d,base-8-p.tail);
+        b.rect(x-4,base-6,9,1);
+        b.box(x-1,base-7,3,3);
+    }
+    for (int k=-1;k<=1;k+=2) {
+        int u=x+(sheep ? 5 : 6-p.cup+int(p.wave>2))*k;
+        int v=base-4-p.wave+(k==d && p.wave ? 1 : 0);
+        if (sheep) {
+            b.line(x+3*k,base-6,u,v);
+            b.box(u-1,v-1,3,3);
+        } else {
+            paddle(b,x+4*k,base-7,u,v);
+            b.pixel(u,v+1);
+        }
+    }
+    // The head settles over the satchel in sleep. Keep the feet anchored.
+    for (int j=-4;j<=4;++j) {
+        int w=distance(j)==4 ? 4 : distance(j)==3 ? 5 : 6;
+        b.rect(x-w,e+j,2*w+1,1);
+        if (j<4) b.rect(x-w+1,e+j,2*w-1,1,false);
+    }
+    if (sheep) {
+        for (int k=-1;k<=1;k+=2) {
+            int u=x+k*6;
+            b.bubble(u,e-4,2);
+            b.bubble(x+3*k,e-5,2);
+            b.rect(u-1,e-4,3,1,false);
+            b.pixel(u,e-4);
+            b.pixel(u+k,e-3);
+            b.pixel(x+5*k,e+1);
+        }
+        b.bubble(x,e-6,2);
+        b.rect(x-3,e-6,7,2,false);
+        b.pixel(x-1,e-4); b.pixel(x,e-4);
+    } else {
+        // Winged badge, tilted visor and a long split tail.
+        b.rect(x-5,e-8,11,5);
+        b.rect(x-3,e-9,7,1);
+        b.rect(x-6,e-7,13,3);
+        b.line(x-6*d,e-4,x+8*d,e-5);
+        b.line(x-5*d,e-4,x+7*d,e-4);
+        b.line(x-4*d,e-7,x-d,e-6,false);
+        b.line(x-d,e-6,x+2*d,e-8,false);
+        b.rect(x+3*d-1,e-6,3,1,false);
+    }
+    for (int k=-1;k<=1;k+=2) {
+        int u=x+3*k;
+        if (p.shut) {
+            b.rect(u-1,e-1,3,1);
+            b.pixel(u+k,e-2);
+        } else {
+            u+=int(p.gaze*d==k)*k;
+            b.rect(u-(k<0),e-2,2,3);
+            b.pixel(u-(k<0)+int(d<0),e-2,false);
+        }
+    }
+    if (sheep) {
+        b.pixel(x,e+1);
+        b.pixel(x-1,e+2); b.pixel(x+1,e+2);
+        if (p.gasp || (p.grin && p.shut)) b.pixel(x,e+3);
+    } else {
+        b.rect(x-1,e+1,3,1);
+        b.rect(x-1,e,3,1);
+        b.pixel(x,e+2);
+        if (p.gasp) b.pixel(x,e+1,false);
+    }
+    if (a.move==Move::Cheer) postTrick(b,sheep,x,y,base,e,d,f);
+    if (a.move==Move::Nap || (a.move==Move::Yawn && f>=42) ||
+        (a.move==Move::Wake && f<5)) {
+        sleeping(b,x+d*5,y-24,a.move==Move::Nap ? f : 0);
+    }
+}
+
 void friendPose(Ink b, const Actor &a) {
     const bool bunny=a.role==Role::Bunny;
+    if ((bunny && a.id==252) || (a.role==Role::Seal && a.id==253)) {
+        postPose(b,a,bunny);
+        return;
+    }
     const int x=a.x, y=a.y, f=a.frame, d=(a.look & Left) ? -1 : 1;
     const FriendBeat p=friendBeat(a.move,f,bunny);
     const int base=y-p.air, e=base-(bunny ? 13 : 12)+p.nod;

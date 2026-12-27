@@ -43,11 +43,21 @@ struct Span {
 Span pets;
 int guests=0,frames=0,checks=0,failures=0,minimum=Width;
 void measurePets() {
-    for (Role role:{Role::Bunny,Role::Seal}) for (int d:{0,1})
+    for (int id:{252,253,254,255}) for (int d:{0,1})
         for (const Clip &c:visitors) for (int f=0; f<c.lengths[0]; ++f) {
-            Actor a{254,role,uint8_t(d),c.move,uint16_t(f),uint16_t(c.lengths[0]),64,30};
+            Role role=id%2 ? Role::Seal:Role::Bunny;
+            Actor a{uint8_t(id),role,uint8_t(d),c.move,uint16_t(f),uint16_t(c.lengths[0]),64,30};
             uint8_t data[BufferSize]={};
             friendPose(Ink{data},a);
+            for (int x=0; x<Width; ++x)
+                assert(!(data[x]&1) && !(data[BufferSize-Width+x]&128));
+            if (id<=253) {
+                uint8_t fallback[BufferSize]={};
+                Actor legacy=a;
+                legacy.id+=2;
+                friendPose(Ink{fallback},legacy);
+                assert(memcmp(data,fallback,BufferSize)!=0);
+            }
             pets.add(data,a);
             ++guests;
         }
@@ -107,8 +117,8 @@ void check(Snapshot s,int at,int first,int side) {
 
 void seats(const Snapshot &s,int first,int side=-1) {
     for (int i=0; i<first; ++i) check(s,i,first,i==0 ? side:-1);
-    if (s.count-first==2) {
-        int left=s.actors[first].x,right=s.actors[first+1].x;
+    for (int i=first+1; i<s.count; ++i) {
+        int left=s.actors[i-1].x,right=s.actors[i].x;
         int free=right-left-pets.left-pets.right-1;
         minimum=std::min(minimum,free);
         if (free<1 && failures++<12) fprintf(stderr,"pets x=%d,%d free=%d\n",left,right,free);
@@ -128,13 +138,17 @@ void layout(int cast,int count,bool table) {
     const int first=s.count,n=first+count;
     for (int j=0; j<count; ++j) {
         Actor &pet=s.actors[s.count++];
-        pet.role=j==0 ? Role::Bunny:Role::Seal;
-        pet.id=254+j;
+        pet.role=j%2 ? Role::Seal:Role::Bunny;
+        pet.id=j<2 ? 254+j:250+j;
     }
     const int six[]={10,31,52,79,99,118};
     for (int i=0; i<n; ++i) {
         int margin=table && n==5 && i>=3 ? 3:0;
         s.actors[i].x=n==6 ? six[i]:64+(2*i-n+1)*std::min(34,120/n)/2+margin;
+        if (count>=3 && first>0 && i>=first) {
+            if (first==1) s.actors[i].x=52+(i-1)*(66/(n-2));
+            if (n==6) s.actors[i].x=118-18*(n-1-i);
+        }
         s.actors[i].y=30;
     }
     seats(s,first);
@@ -146,6 +160,7 @@ void layout(int cast,int count,bool table) {
             bool small=n>=5;
             int to=i==0 ? (small ? (left ? 24:9) : left ? 48:11) :
                 n==2 ? 92 : (small ? 43:70)+(i-1)*(small ? 75:44)/(n-2);
+            if (small && count>=3 && i>0) to=i>=first ? s.actors[i].x : 42+(i-1)*18;
             dx[i]=to-s.actors[i].x;
             for (int j=0; j<std::abs(dx[i]); ++j)
                 for (double epsilon:{-1e-7,0.0,1e-7})
@@ -162,7 +177,8 @@ void layout(int cast,int count,bool table) {
 
 int main() {
     measurePets();
-    for (int cast=1; cast<16; ++cast) for (int count:{1,2}) {
+    for (int cast=0; cast<16; ++cast) for (int count:{1,2,3,4}) {
+        if (__builtin_popcount(cast)+count>Capacity) continue;
         layout(cast,count,false);
         if ((cast&7)==7) layout(cast,count,true);
     }
